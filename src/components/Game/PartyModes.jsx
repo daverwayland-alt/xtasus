@@ -300,8 +300,17 @@ export function PartyMenu({ open, onOpenChange, onStart, onRules, isHost, busy }
     { k: 'mlt', e: '🎯', t: 'Quién es más probable', s: 'Votación grupal', cls: 'span-3' },
     { k: 'nhie', e: '🙋', t: 'Yo nunca', s: 'Confiesa en secreto', cls: 'span-3' },
     { k: 'bomb', e: '💣', t: 'Papa caliente', s: 'Pasa la bomba antes de que explote', cls: 'span-6' },
+    { k: 'reflex', e: '⚡', t: '¡Reflejos!', s: 'Toca cuando se ponga verde. El último bebe', cls: 'span-3' },
+    { k: 'bottle', e: '🍾', t: 'La botella', s: 'Gira en todas las pantallas', cls: 'span-3' },
+    { k: 'impostor', e: '🕵️', t: 'El Impostor', s: 'Todos saben la palabra… menos uno', cls: 'span-6' },
+    { k: 'paranoia', e: '👁️', t: 'Paranoia', s: 'Pregunta secreta, respuesta en voz alta', cls: 'span-3' },
+    { k: 'hotseat', e: '🪑', t: 'Silla caliente', s: 'Preguntas anónimas para uno', cls: 'span-3' },
+    { k: 'auction', e: '🔨', t: 'Subasta', s: 'Puja tragos por un cóctel', cls: 'span-6' },
     { k: 'rules', e: '📜', t: 'Leyes', s: 'Dicta una regla', cls: 'span-3' },
-    ...(isHost ? [{ k: 'chaos', e: '🌪️', t: 'Lanzar caos', s: 'Evento sorpresa', cls: 'span-3' }] : []),
+    ...(isHost ? [
+      { k: 'chaos', e: '🌪️', t: 'Lanzar caos', s: 'Evento sorpresa', cls: 'span-3' },
+      { k: 'happy', e: '🥂', t: 'Hora feliz', s: '2½ min de cócteles gratis', cls: 'span-6' },
+    ] : []),
   ];
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="Modos sorpresa" subtitle="Interrumpe el turno con un mini-juego para toda la mesa">

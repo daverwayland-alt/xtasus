@@ -16,7 +16,8 @@ import { getRandomCard } from '@/data/cards';
 import { getRandomTools, drawTool, buildToastText, TOOLS_AT_START, DARE_STREAK_GOAL } from '@/data/tools';
 import { awardDareStreak, resetDareStreak } from '@/lib/rewards';
 import { LEVEL_THEME, CHAOS_EVENTS, WATER_LINES, MLT_PROMPTS, NHIE_PROMPTS, BOMB_CATEGORIES, AVATARS } from '@/data/party';
-import { MAX_LIVES, VOTE_DURATION_MS, DUEL_INTERVAL_TURNS } from '@/lib/gameConstants';
+import { MAX_LIVES, VOTE_DURATION_MS } from '@/lib/gameConstants';
+import { TWISTS, PUNISHMENTS, QUESTIONS_FOR_FORCED_DARE, HAPPY_HOUR_MS, BOND_TURNS } from '@/data/extras';
 import { initPlayerLives, loseLife, gainLife, getAlivePlayers, getWinnerId } from '@/lib/lives';
 import { bump } from '@/lib/party';
 import { feel, speak, stopSpeaking } from '@/lib/feedback';
@@ -37,12 +38,14 @@ import { Sheet } from '@/components/kit/Drawer';
 import { Recap } from '@/components/Game/Recap';
 import { TableIdentity, DesktopTable, SetupIntro } from '@/components/Game/DesktopTable';
 import { PlayerSymbol } from '@/components/kit/PlayerSymbol';
+import { CocktailCinematic, TwistPicker, TwistBadge, QuestionMeter, PunishWheel, BondOverlay, HeatMeter } from '@/components/Game/Extras';
 
 const LIGHTNING_SECS = 30;
 const GOLDEN_CHANCE = 0.15;
 
 const NO_PLAYER = { id: '', name: '', avatar: '' };
 const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => [...a].sort(() => Math.random() - 0.5);
 let pidSeq = 1;
 const makePlayer = (name, avatar) => ({ id: `p${pidSeq++}`, name: name.trim(), avatar });
 
@@ -89,6 +92,15 @@ export default function OfflinePage() {
   const [water, setWater] = useState(null);
   const [prompt, setPrompt] = useState(null); // { kind: 'mlt' | 'nhie', text }
   const [bomb, setBomb] = useState(null);
+  /* v3.1 */
+  const [questionCount, setQuestionCount] = useState(0);
+  const [forcedPending, setForcedPending] = useState(false);
+  const [twistChoice, setTwistChoice] = useState(null);
+  const [punish, setPunish] = useState(null);
+  const [bonds, setBonds] = useState([]);
+  const [bondAnnounce, setBondAnnounce] = useState(null);
+  const [happyHour, setHappyHour] = useState(null);
+  const [cinematic, setCinematic] = useState(null);
 
   /* ── UI ── */
   const [spinning, setSpinning] = useState(false);
@@ -153,6 +165,14 @@ export default function OfflinePage() {
     setWater(null);
     setPrompt(null);
     setBomb(null);
+    setQuestionCount(0);
+    setForcedPending(false);
+    setTwistChoice(null);
+    setPunish(null);
+    setBonds([]);
+    setBondAnnounce(null);
+    setHappyHour(null);
+    setCinematic(null);
     feel('levelup', 'heavy');
     setPhase('playing');
   };
@@ -167,6 +187,25 @@ export default function OfflinePage() {
     setTimeout(() => setShake(false), 500);
   };
   const bumpStat = (pid, key) => setStats(s => bump(s, pid, key));
+  const isHappy = useCallback(() => !!happyHour && Date.now() < happyHour.endsAt, [happyHour]);
+  const forcedForCur = forcedPending || !!effects[curId]?.forcedDare;
+
+  /* Suma tragos al contador; el alma gemela bebe lo mismo. */
+  const addDrinks = useCallback((pid, n = 1) => {
+    if (!pid || n <= 0) return;
+    const hits = [[pid, n]];
+    bonds.filter(b => b.until > turnCount).forEach(b => {
+      if (b.a === pid) hits.push([b.b, n]);
+      else if (b.b === pid) hits.push([b.a, n]);
+    });
+    setDrinks(prev => {
+      const d = { ...prev };
+      hits.forEach(([id, k]) => (d[id] = (d[id] || 0) + k));
+      return d;
+    });
+    setStats(st => hits.reduce((acc, [id, k]) => bump(acc, id, 'drinks', k), st));
+  }, [bonds, turnCount]);
+  const giveTool = (pid, tool = drawTool()) => setTools(prev => ({ ...prev, [pid]: [...(prev[pid] || []), tool] }));
 
   /* ── Mundo visual ── */
   useEffect(() => {
@@ -220,11 +259,21 @@ export default function OfflinePage() {
   }, [voteState]);
 
   /* ══════ Motor ══════ */
-  const afterTurn = tc => {
+  const afterTurn = useCallback(tc => {
     setTurnCount(tc);
     if (tc % 11 === 0) setWater({ startedAt: Date.now(), line: pick(WATER_LINES), acks: {} });
     else if (tc % 7 === 0) setChaos({ ...pick(CHAOS_EVENTS), key: Date.now() });
-  };
+    else if (tc % 16 === 0) setHappyHour({ startedAt: Date.now(), endsAt: Date.now() + HAPPY_HOUR_MS, key: Date.now() });
+    else if (tc % 9 === 0) {
+      const al = getAlivePlayers(players, lives);
+      if (al.length >= 3) {
+        const [a, b] = shuffle(al);
+        const bond = { a: a.id, b: b.id, until: tc + BOND_TURNS, key: Date.now() };
+        setBonds(prev => [...prev.filter(x => x.until > tc), bond]);
+        setBondAnnounce(bond);
+      }
+    }
+  }, [players, lives]);
 
   const advanceTurn = useCallback(
     aliveList => {
@@ -265,6 +314,7 @@ export default function OfflinePage() {
       const yes = Object.values(votes).filter(v => v === 'yes').length;
       let updated = { ...baseLives };
       let pendingRevancha = false;
+      const passed = no <= yes;
       if (no > yes) {
         updated = loseLife(updated, targetId, 1);
         setStats(s => ({ ...s, votesFailed: s.votesFailed + 1 }));
@@ -280,6 +330,20 @@ export default function OfflinePage() {
           setTimeout(() => setToolToast(null), 4000);
         }
       }
+      /* Hora feliz: reto cumplido = cóctel gratis */
+      if (passed && card?.type === 'dare' && isHappy()) {
+        const gift = drawTool();
+        giveTool(targetId, gift);
+        setToolToast({ text: `Hora feliz: ${players.find(p => p.id === targetId)?.name || ''} ganó ${gift.name}`, emoji: gift.emoji });
+        setTimeout(() => setToolToast(null), 3500);
+      }
+      /* Carta complemento del reto obligatorio */
+      const tw = card?.twist;
+      if (tw?.effect === 'reward' && passed) giveTool(targetId);
+      if (tw?.effect === 'risk') {
+        updated = { ...updated, [targetId]: passed ? Math.min(MAX_LIVES, (updated[targetId] ?? 0) + 1) : Math.max(0, (updated[targetId] ?? 0) - 1) };
+        if (!pendingRevancha && (updated[targetId] ?? 0) <= 0) pendingRevancha = checkElimination(targetId, updated);
+      }
       setLives(updated);
       setVoteState(null);
       setCard(null);
@@ -287,14 +351,15 @@ export default function OfflinePage() {
       afterTurn(tc);
       if (getWinnerId(players, updated) || pendingRevancha) return;
       const alive = getAlivePlayers(players, updated);
-      if (tc % DUEL_INTERVAL_TURNS === 0 && alive.length >= 2) {
-        const [p1, p2] = [...alive].sort(() => Math.random() - 0.5);
-        setDuelState({ player1Id: p1.id, player2Id: p2.id, card: drawOfflineCard(level, 'dare', players, p1, playedIds), votes: {}, phase: 'active' });
+      if (tw?.effect === 'extra' && passed) {
+        const next = drawOfflineCard(level, 'dare', players, cur, playedIds);
+        setPlayedIds(prev => [...prev, next.id]);
+        setCard({ ...next, chained: true });
         return;
       }
       advanceTurn(alive);
     },
-    [players, turnCount, level, playedIds, card, dareStreak, tools, checkElimination, advanceTurn],
+    [players, turnCount, level, playedIds, card, cur, dareStreak, tools, isHappy, afterTurn, checkElimination, advanceTurn],
   );
 
   useEffect(() => {
@@ -310,7 +375,7 @@ export default function OfflinePage() {
 
   const handleDraw = useCallback(
     type => {
-      if (spinning || !cur.id) return;
+      if (spinning || !cur.id || forcedForCur || twistChoice) return;
       const t = truthData[cur.id] || { streak: 0, lockedTurns: 0 };
       if (type === 'truth' && t.lockedTurns > 0) return;
       feel('pop', 'medium');
@@ -327,6 +392,11 @@ export default function OfflinePage() {
       setPlayedIds(prev => [...prev, c.id]);
 
       if (c.type === 'truth') {
+        const q = questionCount + 1;
+        if (q >= QUESTIONS_FOR_FORCED_DARE) {
+          setQuestionCount(0);
+          setForcedPending(true);
+        } else setQuestionCount(q);
         const s = t.streak + 1;
         setTruthData(prev => ({ ...prev, [cur.id]: s >= 2 ? { streak: 0, lockedTurns: 2 } : { streak: s, lockedTurns: 0 } }));
         bumpStat(cur.id, 'truths');
@@ -335,8 +405,34 @@ export default function OfflinePage() {
         if (c.type === 'dare') bumpStat(cur.id, 'dares');
       }
     },
-    [spinning, cur, truthData, goldenLeft, golden, level, players, playedIds],
+    [spinning, cur, truthData, goldenLeft, golden, level, players, playedIds, questionCount, forcedForCur, twistChoice],
   );
+
+  /* Reto obligatorio: tras 3 preguntas (o un Sex on the Beach) se baraja solo */
+  const offlineBlocking = !!(voteState || duelState || revanchaState || chaos || water || prompt || bomb || punish || bondAnnounce);
+  useEffect(() => {
+    if (phase !== 'playing' || !forcedForCur || card || twistChoice || spinning || offlineBlocking || !curId) return undefined;
+    const t = setTimeout(() => {
+      const bySex = !!effects[curId]?.forcedDare;
+      if (bySex) setEffects(prev => ({ ...prev, [curId]: { ...prev[curId], forcedDare: false } }));
+      else setForcedPending(false);
+      setTwistChoice({ pid: curId, card: drawOfflineCard(level, 'dare', players, cur, playedIds), options: shuffle(TWISTS).slice(0, 3), startedAt: Date.now(), reason: bySex ? 'cocktail' : 'questions' });
+    }, 700);
+    return () => clearTimeout(t);
+  }, [phase, forcedForCur, card, twistChoice, spinning, offlineBlocking, curId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handlePickTwist = twistId => {
+    const tc = twistChoice;
+    if (!tc) return;
+    const tw = tc.options.find(o => o.id === twistId) || tc.options[0];
+    setTimeout(() => {
+      setTwistChoice(null);
+      setCard({ ...tc.card, forced: true, twist: tw });
+      setPlayedIds(prev => [...prev, tc.card.id]);
+      bumpStat(tc.pid, 'dares');
+      if (tw.effect === 'shot') addDrinks(tc.pid, tw.n || 1);
+    }, 800);
+  };
 
   const handleComplete = useCallback(() => {
     if (!card || !cur.id) return;
@@ -409,7 +505,7 @@ export default function OfflinePage() {
         return { ...prev, [cur.id]: n };
       });
     } else {
-      updated = loseLife(lives, cur.id, fx.doublePenalty ? 2 : 1);
+      updated = loseLife(lives, cur.id, (fx.doublePenalty ? 2 : 1) + (card?.twist?.effect === 'risk' ? 1 : 0));
       setLives(updated);
       doShake();
       if (fx.doublePenalty) {
@@ -426,8 +522,16 @@ export default function OfflinePage() {
     setDareStreak(prev => resetDareStreak(prev, cur.id));
     setCard(null);
     afterTurn(turnCount + 1);
+    /* Ruleta del castigo para quien se rajó */
+    if (!getWinnerId(players, updated) && !pending && (updated[cur.id] ?? 0) > 0) {
+      const options = shuffle(PUNISHMENTS).slice(0, 8);
+      const resultIdx = Math.floor(Math.random() * options.length);
+      const extraDrinks = (options[resultIdx].drinks || 0) + (isHappy() ? 1 : 0);
+      addDrinks(cur.id, extraDrinks);
+      setPunish({ loserId: cur.id, options, resultIdx, extraDrinks, key: Date.now() });
+    }
     if (!getWinnerId(players, updated) && !pending) advanceTurn(getAlivePlayers(players, updated));
-  }, [cur, effects, lives, players, turnCount, checkElimination, advanceTurn]);
+  }, [cur, card, effects, lives, players, turnCount, isHappy, addDrinks, afterTurn, checkElimination, advanceTurn]);
 
   /* Relámpago: al expirar el tiempo cuenta como "no me atrevo" */
   useEffect(() => {
@@ -502,13 +606,59 @@ export default function OfflinePage() {
           setDuelState({ player1Id: cur.id, player2Id: targetId, card: drawOfflineCard(level, 'dare', players, cur, playedIds), votes: {}, phase: 'active' });
           setCard(null);
           break;
+        /* ── v3.1 ── */
+        case 'drink_all':
+          getAlivePlayers(players, lives).filter(p => p.id !== cur.id).forEach(p => addDrinks(p.id, 1));
+          break;
+        case 'shot_target': addDrinks(targetId, 2); break;
+        case 'heal_all':
+          setLives(prev => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, v > 0 ? Math.min(MAX_LIVES, v + 1) : v])));
+          break;
+        case 'steal_life': {
+          if ((lives[targetId] ?? 0) <= 0) break;
+          const after = gainLife(loseLife(lives, targetId, 1), cur.id, 1);
+          setLives(after);
+          doShake();
+          checkElimination(targetId, after);
+          break;
+        }
+        case 'kamikaze': {
+          const after = loseLife(loseLife(lives, targetId, 1), cur.id, 1);
+          setLives(after);
+          doShake();
+          if (!checkElimination(targetId, after)) checkElimination(cur.id, after);
+          break;
+        }
+        case 'shuffle_tools': {
+          const pool = shuffle(Object.values({ ...tools, [cur.id]: (tools[cur.id] || []).filter(t => t.id !== tool.id) }).flat());
+          const holders = getAlivePlayers(players, lives);
+          const out = Object.fromEntries(players.map(p => [p.id, []]));
+          pool.forEach((t, i) => out[holders[i % holders.length].id].push(t));
+          setTools(out);
+          break;
+        }
+        case 'force_dare_target': fxSet(targetId, { forcedDare: true }); break;
+        case 'start_bomb':
+          if (!bomb) setBomb({ category: pick(BOMB_CATEGORIES), startedAt: Date.now(), explodesAt: Date.now() + 14000 + Math.random() * 18000, passes: 0, phase: 'live' });
+          break;
+        case 'chaos_now': setChaos({ ...pick(CHAOS_EVENTS), key: Date.now() }); break;
+        case 'happy_hour': setHappyHour({ startedAt: Date.now(), endsAt: Date.now() + HAPPY_HOUR_MS, key: Date.now() }); break;
+        case 'bond': {
+          const bond = { a: cur.id, b: targetId, until: turnCount + BOND_TURNS, key: Date.now() };
+          setBonds(prev => [...prev.filter(x => x.until > turnCount && x.a !== cur.id && x.b !== cur.id), bond]);
+          break;
+        }
         default: break;
       }
-      setToolToast({ text: buildToastText(tool, cur.name, players.find(p => p.id === targetId)?.name || ''), emoji: tool.emoji });
+      /* Cinemática grande del cóctel */
+      setCinematic({
+        usedBy: cur.id, targetId: targetId || null, toolName: tool.name, toolEmoji: tool.emoji, effect: tool.effect,
+        toastText: buildToastText(tool, cur.name, players.find(p => p.id === targetId)?.name || ''), timestamp: Date.now(),
+      });
+      bumpStat(cur.id, 'cocktails');
       feel('pop', 'medium');
-      setTimeout(() => setToolToast(null), 4000);
     },
-    [cur, players, tools, lives, level, playedIds, checkElimination],
+    [cur, players, tools, lives, level, playedIds, bomb, turnCount, addDrinks, checkElimination],
   );
 
   const anyFallen = players.some(p => (lives[p.id] ?? 1) <= 0);
@@ -619,7 +769,7 @@ export default function OfflinePage() {
   const t = truthData[curId] || { streak: 0, lockedTurns: 0 };
   const myTools = tools[curId] || [];
   const alive = getAlivePlayers(players, lives);
-  const modal = !!(voteState || duelState || revanchaState || chaos || water || prompt || bomb);
+  const modal = offlineBlocking || !!twistChoice;
 
   return (
     <main className={`table-game min-h-dvh flex flex-col ${shake ? 'shake' : ''}`}>
@@ -659,10 +809,11 @@ export default function OfflinePage() {
           <Chip icon={<LuBeer size={14} />} label="Tragos" onClick={() => setSheet('drinks')} />
           <Chip icon={<LuZap size={14} />} label="Relámpago" on={lightning} onClick={() => setLightning(v => !v)} />
         </div>
-        <DesktopTable player={cur} round={turnCount} players={players.length} onDraw={handleDraw} canDraw={!card && !spinning && !modal && !sheet} truthLocked={t.lockedTurns > 0} />
+        <DesktopTable player={cur} round={turnCount} players={players.length} onDraw={handleDraw} canDraw={!card && !spinning && !modal && !sheet && !forcedForCur} truthLocked={t.lockedTurns > 0} />
       </div>
 
       <section className="table-stage flex-1 w-full max-w-md mx-auto px-4 py-4 flex flex-col gap-4 justify-center">
+        <HeatMeter showHeat={false} happyHour={happyHour} bonds={bonds} players={players} turn={turnCount} />
         {rules.length > 0 && (
           <button type="button" onClick={() => setSheet('rules')} className="banner text-left" style={{ cursor: 'pointer', color: 'var(--paper)' }}>
             <span className="text-lg">📜</span>
@@ -684,7 +835,16 @@ export default function OfflinePage() {
 
           <TurnWheel players={players} lives={lives} targetId={curId} active={spinning} initialSpin={turnCount === 0} onSpinChange={setSpinning} />
 
-          {!spinning && !modal && (
+          {!spinning && (
+            <div className="flex items-center justify-center gap-2 mt-4">
+              <span className="text-[0.62rem] font-bold uppercase tracking-[0.18em]" style={{ color: forcedForCur ? 'var(--pink)' : 'var(--subtle)' }}>
+                {forcedForCur ? '🔥 Este turno es reto obligatorio' : 'Preguntas hacia el reto obligatorio'}
+              </span>
+              <QuestionMeter count={questionCount} goal={QUESTIONS_FOR_FORCED_DARE} pending={forcedForCur} />
+            </div>
+          )}
+
+          {!spinning && !modal && !forcedForCur && (
             <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="mt-7 flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col items-center gap-1.5">
@@ -707,6 +867,7 @@ export default function OfflinePage() {
                 </div>
               )}
               <p className="text-center eyebrow">Turno de <b style={{ color: 'var(--accent)' }}>{cur?.name}</b></p>
+              <TwistBadge card={card} />
               <CardStage card={card} lives={myLives} level={level} />
               {isGolden ? (
                 <div className="grid grid-cols-2 gap-3">
@@ -731,6 +892,10 @@ export default function OfflinePage() {
       {/* Capas */}
       <AnimatePresence>
         {toolToast && <ToolToast key="toast" toast={toolToast} />}
+        {cinematic && <CocktailCinematic key={`cine-${cinematic.timestamp}`} fx={cinematic} players={players} onDone={() => setCinematic(null)} />}
+        {twistChoice && <TwistPicker key="twist" choice={twistChoice} players={players} myId={twistChoice.pid} onPick={handlePickTwist} />}
+        {punish && !revanchaState && <PunishWheel key="punish" punish={punish} players={players} myId={punish.loserId} isHost onDone={() => setPunish(null)} />}
+        {bondAnnounce && !punish && <BondOverlay key="bond" bond={bondAnnounce} players={players} onDismiss={() => setBondAnnounce(null)} />}
         {levelUpData && <LevelUpOverlay key="lvl" data={levelUpData} />}
         {toolTargeting && <TargetPicker key="target" tool={toolTargeting} players={players} myId={curId} lives={lives} onPick={id => handleUseTool(toolTargeting, id)} onCancel={() => setToolTargeting(null)} />}
         {voteState && <VoteOverlay key="vote" voteState={voteState} players={players} myId="offline" onVote={handleVote} timeLeft={voteTimeLeft} />}
@@ -762,7 +927,7 @@ export default function OfflinePage() {
         onAdd={text => setRules(r => [...r, { id: String(Date.now()), text, by: curId }].slice(-5))}
         onRemove={id => setRules(r => r.filter(x => x.id !== id))} />
       <DrinksSheet open={sheet === 'drinks'} onOpenChange={o => !o && setSheet(null)} players={players} drinks={drinks}
-        onDrink={(id, d) => { setDrinks(prev => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) + d) })); if (d > 0) bumpStat(id, 'drinks'); }} />
+        onDrink={(id, d) => { if (d > 0) addDrinks(id, 1); else setDrinks(prev => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) - 1) })); }} />
       <SettingsSheet open={sheet === 'settings'} onOpenChange={o => !o && setSheet(null)} />
       <Sheet open={sheet === 'party'} onOpenChange={o => !o && setSheet(null)} title="Modos sorpresa" subtitle="Para toda la mesa, con un solo celular">
         <div className="bento">

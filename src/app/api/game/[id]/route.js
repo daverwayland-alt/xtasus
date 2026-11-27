@@ -4,8 +4,16 @@ import { getRandomTools, drawTool, buildToastText, TOOLS_AT_START, DARE_STREAK_G
 import { awardDareStreak, resetDareStreak } from '@/lib/rewards';
 import { getRandomCard } from '@/data/cards';
 import { loseLife, gainLife, getAlivePlayers, getWinnerId, isAlive } from '@/lib/lives';
-import { DUEL_INTERVAL_TURNS, VOTE_DURATION_MS, MAX_LIVES, RETURN_DECISION_MS } from '@/lib/gameConstants';
-import { handleParty, injectEvents, assignMissions, bump } from '@/lib/party';
+import { VOTE_DURATION_MS, MAX_LIVES, RETURN_DECISION_MS } from '@/lib/gameConstants';
+import { handleParty, injectEvents, assignMissions, bump, addHeat } from '@/lib/party';
+import {
+  handleExtras, applyExtraTool, trackQuestions, makePunishment, injectExtraEvents, resolveTwistOnVote, happyActive,
+} from '@/lib/extras';
+import { QUESTIONS_FOR_FORCED_DARE } from '@/data/extras';
+import { BOMB_CATEGORIES, CHAOS_EVENTS } from '@/data/party';
+
+const pickOne = arr => arr[Math.floor(Math.random() * arr.length)];
+const toolHelpers = { bombCategory: () => pickOne(BOMB_CATEGORIES), chaosEvent: () => pickOne(CHAOS_EVENTS) };
 
 export async function GET(req, { params }) {
   const { id } = await params;
@@ -145,7 +153,7 @@ function applyToolEffects(game, tool, pid, targetId, updates) {
       }
       break;
     default:
-      break;
+      return applyExtraTool(game, tool, pid, targetId, updates, toolHelpers);
   }
 
   return updates;
@@ -199,8 +207,21 @@ export async function POST(req, { params }) {
     return NextResponse.json(hasUpdates ? updateGame(gameId, party.updates) : game);
   }
 
+  const extra = handleExtras(game, body, { checkElimination });
+  if (extra) {
+    if (extra.error) return NextResponse.json({ error: extra.error }, { status: 400 });
+    const hasUpdates = Object.keys(extra.updates || {}).length > 0;
+    return NextResponse.json(hasUpdates ? updateGame(gameId, extra.updates) : game);
+  }
+
   if (body.action === 'update') {
-    const updates = { ...body.updates };
+    let updates = { ...body.updates };
+    updates = trackQuestions(game, updates, QUESTIONS_FOR_FORCED_DARE);
+    /* Con reto obligatorio pendiente no se puede robar verdad/reto a mano. */
+    const pendingForced = game.forcedDarePending || game.playerEffects?.[game.currentTurnPlayerId]?.forcedDare || game.twistChoice;
+    if (updates.currentCard && !game.currentCard && pendingForced && updates.currentCard.type !== 'golden') {
+      return NextResponse.json({ error: 'Te toca reto obligatorio' }, { status: 400 });
+    }
     /* Al arrancar la partida: misiones secretas para todos */
     if (updates.status === 'playing' && game.status === 'lobby') {
       updates.missions = assignMissions(game.players);
@@ -239,11 +260,15 @@ export async function POST(req, { params }) {
       usedBy: pid,
       toolName: tool.name,
       toolEmoji: tool.emoji,
+      toolDescription: tool.description,
       effect: tool.effect,
+      kind: 'cocktail',
       targetId: targetId || null,
       toastText,
       timestamp: Date.now(),
     };
+    updates.stats = bump(updates.stats ?? game.stats, pid, 'cocktails');
+    updates = addHeat(game, updates, 5);
 
     return NextResponse.json(updateGame(gameId, updates));
   }
@@ -287,6 +312,7 @@ export async function POST(req, { params }) {
         penalty = 2;
         delete effects[pid].doublePenalty;
       }
+      if (game.currentCard?.twist?.effect === 'risk') penalty += 1;
       lives = loseLife(lives, pid, penalty);
     }
 
@@ -300,9 +326,15 @@ export async function POST(req, { params }) {
     };
     updates = checkElimination(game, lives, pid, updates);
     updates = injectEvents(game, updates);
+    updates = injectExtraEvents(game, updates);
+    updates = addHeat(game, updates, 2);
 
     const winner = updates.revanchaState ? null : getWinnerId(game.players, lives);
     if (winner) updates.winnerId = winner;
+    /* Ruleta de castigo para quien se rajó (si sigue en pie). */
+    if (!winner && !updates.revanchaState && (lives[pid] ?? 0) > 0 && game.partyOptions?.punish !== false) {
+      updates = makePunishment(game, updates, pid);
+    }
 
     const aliveAfter = getAlivePlayers(game.players, lives);
     if (!winner && !updates.revanchaState && aliveAfter.length > 0) {
@@ -337,6 +369,7 @@ export async function POST(req, { params }) {
     const yesVotes = Object.values(votes).filter(v => v === 'yes').length;
     let lives = { ...game.playerLives };
     let updates = { voteState: null, currentCard: null };
+    const passed = noVotes <= yesVotes;
 
     if (noVotes > yesVotes) {
       lives = loseLife(lives, vs.targetId, 1);
@@ -360,14 +393,40 @@ export async function POST(req, { params }) {
       }
     }
 
+    /* Hora feliz: cada reto cumplido regala un cóctel. */
+    if (passed && game.currentCard?.type === 'dare' && happyActive(game)) {
+      const tools = { ...(updates.playerTools ?? game.playerTools ?? {}) };
+      const gift = drawTool();
+      tools[vs.targetId] = [...(tools[vs.targetId] || []), gift];
+      updates.playerTools = tools;
+      updates.lastToolEffect = {
+        usedBy: vs.targetId, toolName: gift.name, toolEmoji: gift.emoji, effect: 'reward', targetId: null,
+        toastText: `Hora feliz: ${playerName(game, vs.targetId)} ganó ${gift.name}`, timestamp: Date.now(),
+      };
+    }
+
     updates.playerLives = lives;
+    /* Cartas complemento del reto obligatorio (premio, todo o nada, +1 reto). */
+    const twist = resolveTwistOnVote(game, updates, passed);
+    if (updates.playerLives !== lives) {
+      lives = updates.playerLives;
+      if ((lives[vs.targetId] ?? 0) <= 0 && !updates.revanchaState) updates = checkElimination(game, lives, vs.targetId, updates);
+    }
     updates.turnCount = (game.turnCount || 0) + 1;
     updates.currentCard = null;
     updates = injectEvents(game, updates);
+    updates = injectExtraEvents(game, updates);
+    updates = addHeat(game, updates, passed ? (game.currentCard?.type === 'dare' ? 8 : 4) : 3);
 
     const aliveAfter = getAlivePlayers(game.players, lives);
     if (aliveAfter.length <= 1 && !updates.revanchaState) {
       updates.winnerId = aliveAfter[0]?.id || null;
+      return NextResponse.json(updateGame(gameId, updates));
+    }
+
+    if (twist.keepTurn && !updates.revanchaState) {
+      updates.currentCard = twist.nextCard;
+      updates.playedCards = [...(game.playedCards || []), twist.nextCard.id];
       return NextResponse.json(updateGame(gameId, updates));
     }
 
@@ -380,22 +439,6 @@ export async function POST(req, { params }) {
       updates.playerTruthData = {
         ...truthData,
         [next.id]: { ...nextTruth, lockedTurns: Math.max(0, nextTruth.lockedTurns - 1) },
-      };
-    }
-
-    if (updates.turnCount % DUEL_INTERVAL_TURNS === 0 && aliveAfter.length >= 2 && !updates.duelState) {
-      const shuffled = [...aliveAfter].sort(() => Math.random() - 0.5);
-      const p1 = shuffled[0];
-      const p2 = shuffled[1];
-      const card = getRandomCard(game.currentLevel, 'dare', game.players.map(p => p.name), p1.name, game.playedCards || []);
-      updates.duelState = {
-        player1Id: p1.id,
-        player2Id: p2.id,
-        card,
-        votes: {},
-        phase: 'active',
-        startedAt: Date.now(),
-        auto: true,
       };
     }
 

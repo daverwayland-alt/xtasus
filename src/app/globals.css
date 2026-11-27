@@ -992,3 +992,55 @@ button.chip { cursor: pointer; }
     display: none;
   }
 }
+
+/* ═══════════ v3.1 — cócteles, complementos, termómetro ═══════════ */
+.cocktail-cine { cursor: pointer; overflow: hidden; }
+.cocktail-rays {
+  position: absolute;
+  inset: -50%;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--ray) 22%, transparent) 0deg 6deg, transparent 6deg 18deg);
+  mask-image: radial-gradient(circle, #000 0%, transparent 60%);
+  animation: cocktail-spin 14s linear infinite;
+  pointer-events: none;
+}
+@keyframes cocktail-spin { to { transform: rotate(360deg); } }
+.cocktail-glass {
+  width: 9.5rem;
+  height: 9.5rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 227, 232, 0.18), rgba(0, 0, 0, 0.35));
+  border: 1px solid color-mix(in srgb, currentColor 60%, transparent);
+}
+.twist-card {
+  min-height: 9.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.7rem 0.45rem;
+  border-radius: 18px;
+  color: var(--paper);
+  background: linear-gradient(170deg, color-mix(in srgb, var(--tw) 20%, #1a060c), #0b0306);
+  border: 1.5px solid var(--tw);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--tw) 30%, transparent);
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+.heat-meter {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line);
+}
+.happy-banner {
+  border-style: solid;
+  border-color: var(--champagne);
+  background: linear-gradient(90deg, rgba(255, 179, 192, 0.16), rgba(255, 122, 26, 0.1));
+  animation: glow-pulse 2.4s ease-in-out infinite;
+}

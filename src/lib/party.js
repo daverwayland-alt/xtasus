@@ -10,12 +10,18 @@ import {
   BOMB_CATEGORIES,
   WATER_LINES,
 } from '@/data/party';
+import { CLIMAX_DARES, HEAT_MAX } from '@/data/extras';
 import { getAlivePlayers, loseLife } from '@/lib/lives';
 
 export const CHAOS_EVERY_TURNS = 7;
 export const WATER_EVERY_TURNS = 11;
 export const BOMB_MIN_MS = 14000;
 export const BOMB_MAX_MS = 32000;
+
+/* Mini-juegos que ocupan la mesa (solo uno a la vez). */
+export const MINI_KEYS = ['mlt', 'nhie', 'bomb', 'reflex', 'bottle', 'paranoia', 'hotSeat', 'auction', 'impostor'];
+export const anyMiniGame = game => MINI_KEYS.some(k => !!game[k]);
+const closeAllMini = () => Object.fromEntries(MINI_KEYS.map(k => [k, null]));
 
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 const shuffle = arr => [...arr].sort(() => Math.random() - 0.5);
@@ -25,6 +31,48 @@ export function bump(stats, pid, key, n = 1) {
   const perPlayer = { ...(stats?.perPlayer || {}) };
   perPlayer[pid] = { ...(perPlayer[pid] || {}), [key]: (perPlayer[pid]?.[key] || 0) + n };
   return { ...stats, perPlayer };
+}
+
+/* Almas gemelas vigentes (Copa para dos / evento de vínculo). */
+export function activeBonds(game, updates = {}) {
+  const turn = updates.turnCount ?? game.turnCount ?? 0;
+  return (updates.bonds ?? game.bonds ?? []).filter(b => b.until > turn);
+}
+
+/* Suma tragos al contador compartido. Si el jugador tiene alma gemela, ella bebe lo mismo. */
+export function addDrinks(game, updates, pid, n = 1) {
+  if (!pid || n <= 0) return updates;
+  const drinks = { ...(updates.drinks ?? game.drinks ?? {}) };
+  let stats = updates.stats ?? game.stats;
+  const hit = (id, k) => {
+    drinks[id] = (drinks[id] || 0) + k;
+    stats = bump(stats, id, 'drinks', k);
+  };
+  hit(pid, n);
+  activeBonds(game, updates).forEach(b => {
+    if (b.a === pid) hit(b.b, n);
+    else if (b.b === pid) hit(b.a, n);
+  });
+  updates.drinks = drinks;
+  updates.stats = stats;
+  return addHeat(game, updates, 2 * n);
+}
+
+/* Termómetro de la fiesta: al llegar a HEAT_MAX estalla el clímax (sube de nivel + reto para todos). */
+export function addHeat(game, updates, n) {
+  const cur = updates.heat ?? game.heat ?? 0;
+  const next = cur + n;
+  if (next < HEAT_MAX || updates.climax || game.climax) {
+    updates.heat = Math.min(HEAT_MAX, next);
+    return updates;
+  }
+  const level = updates.currentLevel ?? game.currentLevel ?? 1;
+  const opts = game.partyOptions || {};
+  updates.heat = 0;
+  updates.climaxCount = (game.climaxCount || 0) + 1;
+  if (opts.autoLevel !== false && level < 3) updates.currentLevel = level + 1;
+  updates.climax = { dare: pick(CLIMAX_DARES), startedAt: Date.now(), key: uid(), levelUp: opts.autoLevel !== false && level < 3 };
+  return updates;
 }
 
 export function assignMissions(players) {
@@ -65,7 +113,7 @@ export function handleParty(game, body, helpers) {
     case 'react': {
       if (!pid || !body.emoji) return { error: 'Reacción inválida' };
       const reactions = [...(game.reactions || []), { id: uid(), pid, emoji: String(body.emoji).slice(0, 4), t: Date.now() }].slice(-16);
-      return { updates: { reactions, stats: bump(game.stats, pid, 'reactions') } };
+      return { updates: addHeat(game, { reactions, stats: bump(game.stats, pid, 'reactions') }, 0.5) };
     }
 
     /* ─────────── Contador de tragos compartido ─────────── */
@@ -76,6 +124,7 @@ export function handleParty(game, body, helpers) {
       const cur = game.drinks?.[target] || 0;
       const next = Math.max(0, cur + delta);
       if (next === cur) return { updates: {} };
+      if (delta > 0) return { updates: addDrinks(game, {}, target, 1) };
       return {
         updates: {
           drinks: { ...(game.drinks || {}), [target]: next },
@@ -143,7 +192,7 @@ export function handleParty(game, body, helpers) {
 
     /* ─────────── ¿Quién es más probable? ─────────── */
     case 'startMlt': {
-      if (game.mlt || game.nhie || game.bomb) return { error: 'Ya hay un mini-juego activo' };
+      if (anyMiniGame(game)) return { error: 'Ya hay un mini-juego activo' };
       const prompt = pick(MLT_PROMPTS);
       return { updates: { mlt: { prompt, votes: {}, phase: 'vote', startedAt: Date.now() }, currentCard: null } };
     }
@@ -159,12 +208,12 @@ export function handleParty(game, body, helpers) {
       const winnerIds = Object.keys(counts).filter(k => counts[k] === max);
       let stats = game.stats;
       winnerIds.forEach(w => (stats = bump(stats, w, 'mltVotes', max)));
-      return { updates: { mlt: { ...m, votes, phase: 'result', result: { counts, winnerIds } }, stats } };
+      return { updates: addHeat(game, { mlt: { ...m, votes, phase: 'result', result: { counts, winnerIds } }, stats }, 6) };
     }
 
     /* ─────────── Yo nunca ─────────── */
     case 'startNhie': {
-      if (game.mlt || game.nhie || game.bomb) return { error: 'Ya hay un mini-juego activo' };
+      if (anyMiniGame(game)) return { error: 'Ya hay un mini-juego activo' };
       return { updates: { nhie: { prompt: pick(NHIE_PROMPTS), answers: {}, phase: 'answer', startedAt: Date.now() }, currentCard: null } };
     }
     case 'nhieAnswer': {
@@ -173,12 +222,12 @@ export function handleParty(game, body, helpers) {
       const answers = { ...n.answers, [pid]: !!body.did };
       if (!alive.every(p => p.id in answers)) return { updates: { nhie: { ...n, answers } } };
       const drinkers = Object.keys(answers).filter(k => answers[k]);
-      return { updates: { nhie: { ...n, answers, phase: 'result', result: { drinkers } } } };
+      return { updates: addHeat(game, { nhie: { ...n, answers, phase: 'result', result: { drinkers } } }, 6) };
     }
 
     /* ─────────── Papa caliente (bomba) ─────────── */
     case 'startBomb': {
-      if (game.mlt || game.nhie || game.bomb) return { error: 'Ya hay un mini-juego activo' };
+      if (anyMiniGame(game)) return { error: 'Ya hay un mini-juego activo' };
       if (alive.length < 2) return { error: 'Faltan jugadores' };
       const holder = pid && alive.find(p => p.id === pid) ? pid : pick(alive).id;
       const fuse = BOMB_MIN_MS + Math.random() * (BOMB_MAX_MS - BOMB_MIN_MS);
@@ -219,8 +268,8 @@ export function handleParty(game, body, helpers) {
 
     /* ─────────── Cerrar mini-juegos ─────────── */
     case 'partyClose': {
-      if (!game.mlt && !game.nhie && !game.bomb) return { updates: {} };
-      return { updates: { mlt: null, nhie: null, bomb: null } };
+      if (!anyMiniGame(game)) return { updates: {} };
+      return { updates: closeAllMini() };
     }
 
     default:

@@ -123,3 +123,14 @@ Novedades:
 8. **Sonido y háptica** sintetizados, narrador por voz opcional.
 9. **Modo Secreto** — tocar el logo 5× en la Home activa `xtasis_secret=true` (tema rojo sangre, nivel 3).
 10. **Modo Offline** (`/offline`) — un solo celular, estado 100 % local. Incluye leyes, caos, agua, tragos, "quién es más probable"/"yo nunca" y papa caliente locales; **no** tiene misiones, reacciones ni confesionario.
+
+## Funcionalidades (v3.1)
+
+Motor de servidor en `src/lib/extras.js` (acciones nuevas vía `handleExtras`, se evalúa después de `handleParty`), contenido en `src/data/extras.js`, UI en `src/components/Game/Extras.jsx`. Helpers compartidos en `src/lib/party.js`: `addDrinks` (respeta almas gemelas y suma calor), `addHeat` (dispara el clímax), `MINI_KEYS`/`anyMiniGame` (solo un mini-juego a la vez).
+
+- **Ya no hay duelo automático** cada N turnos (se quitó `DUEL_INTERVAL_TURNS`). Los duelos solo salen de cócteles `force_duel`.
+- **Reto obligatorio**: cada 3 verdades jugadas en la mesa (`questionCount`, se cuenta en la acción `update`), el siguiente turno es reto (`forcedDarePending`). El cliente del jugador en turno llama solo a `startForcedDare`; el servidor saca un reto y 3 **cartas complemento** (`TWISTS`: +shot, +1 reto más, 1 prenda menos, todo o nada, cóctel premio…). `pickTwist` las aplica (`shot` suma tragos; `extra`/`reward`/`risk` se resuelven al votar en `resolveTwistOnVote`). El cóctel `force_dare_target` (Sex on the Beach) fuerza lo mismo para un jugador (`playerEffects[pid].forcedDare`).
+- **Cócteles**: 11 nuevos efectos (`drink_all`, `shot_target`, `heal_all`, `steal_life`, `kamikaze`, `shuffle_tools`, `force_dare_target`, `start_bomb`, `chaos_now`, `happy_hour`, `bond`) en `applyExtraTool` y en `offline/page.js`. Todo cóctel usado emite `lastToolEffect.kind === 'cocktail'` y **todas las pantallas** muestran `CocktailCinematic` (pantalla completa).
+- **10 features**: ruleta de castigo al rajarse (`punish`), termómetro de la fiesta → clímax (`heat`, `climax`, sube de nivel si `partyOptions.autoLevel`), hora feliz (`happyHour`, cada 16 turnos o por host/cóctel), almas gemelas (`bonds`, cada 9 turnos), y los modos ¡Reflejos! (`reflex`), Botella (`bottle`), Paranoia (`paranoia`), Silla caliente (`hotSeat`), Subasta de la barra (`auction`) y El Impostor (`impostor`).
+- Offline tiene reto obligatorio, cócteles nuevos con cinemática, ruleta de castigo, hora feliz y almas gemelas; **no** tiene termómetro ni los 6 modos multijugador (necesitan un teléfono por persona).
+- Los modos con información secreta (Paranoia, Impostor) viajan en el estado completo del SSE: la privacidad es de interfaz, no criptográfica.

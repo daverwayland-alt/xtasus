@@ -93,7 +93,26 @@ export const createGame = () => {
     missions: {}, // { [pid]: { text, done } }
     reactions: [], // [{ id, pid, emoji, t }]
     drinks: {}, // contador de tragos compartido { [pid]: n }
-    partyOptions: { chaos: true, water: true },
+    partyOptions: { chaos: true, water: true, punish: true, happy: true, bonds: true, autoLevel: true },
+
+    /* ── v3.1 ── */
+    questionCount: 0, // verdades desde el último reto obligatorio
+    forcedDarePending: false, // el próximo turno es reto obligatorio
+    twistChoice: null, // { pid, card, options[3] } — elegir carta complemento
+    lastTwist: null,
+    punish: null, // ruleta de castigo
+    heat: 0, // termómetro de la fiesta (0-100)
+    climax: null, // reto de clímax para toda la mesa
+    climaxCount: 0,
+    happyHour: null, // { startedAt, endsAt }
+    bonds: [], // almas gemelas [{ a, b, until }]
+    bondAnnounce: null,
+    reflex: null,
+    bottle: null,
+    paranoia: null,
+    hotSeat: null,
+    auction: null,
+    impostor: null,
 
     updatedAt: Date.now(),
   };

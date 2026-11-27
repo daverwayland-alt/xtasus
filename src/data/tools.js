@@ -6,6 +6,8 @@
 
   gain_life · heal_life · curse_life · free_pass · double_penalty · life_shield
   steal_tool · gift_tool · amnesia · swap_turn · force_duel · revive
+  drink_all · shot_target · heal_all · steal_life · kamikaze · shuffle_tools
+  force_dare_target · start_bomb · chaos_now · happy_hour · bond
 */
 
 export const TOOLS_AT_START = 3;
@@ -235,6 +237,107 @@ export const TOOLS = [
     requiresTarget: true,
     effect: 'swap_turn',
     toastTemplate: '{user} hizo un brindis cruzado: ahora le toca a {target}',
+  },
+
+  /* ── v3.1: la barra de autor ── */
+  {
+    id: 'bloody_mary',
+    name: 'Bloody Mary',
+    emoji: 'flame',
+    description: 'Toda la mesa bebe un trago, menos tú',
+    requiresTarget: false,
+    effect: 'drink_all',
+    toastTemplate: '{user} pidió Bloody Mary para todos — ¡la mesa entera bebe!',
+  },
+  {
+    id: 'tequila_sunrise',
+    name: 'Tequila Sunrise',
+    emoji: 'sun',
+    description: 'Quien elijas se toma 2 tragos',
+    requiresTarget: true,
+    effect: 'shot_target',
+    toastTemplate: '{user} le sirvió un Tequila Sunrise a {target} — 2 tragos',
+  },
+  {
+    id: 'pina_colada',
+    name: 'Piña Colada',
+    emoji: 'flower',
+    description: 'Toda la mesa recupera 1 vida',
+    requiresTarget: false,
+    effect: 'heal_all',
+    toastTemplate: '{user} invitó Piñas Coladas — +1 vida para todos',
+  },
+  {
+    id: 'carajillo',
+    name: 'Carajillo',
+    emoji: 'bolt',
+    description: 'Le robas 1 vida a quien elijas',
+    requiresTarget: true,
+    effect: 'steal_life',
+    toastTemplate: '{user} se tomó el Carajillo de {target} — le robó 1 vida',
+  },
+  {
+    id: 'kamikaze',
+    name: 'Kamikaze',
+    emoji: 'infinity',
+    description: 'Tú y quien elijas pierden 1 vida',
+    requiresTarget: true,
+    effect: 'kamikaze',
+    toastTemplate: '{user} se lanzó en Kamikaze contra {target} — ambos pierden 1 vida',
+  },
+  {
+    id: 'paloma_loca',
+    name: 'Paloma loca',
+    emoji: 'feather',
+    description: 'Se revuelven todos los cócteles de la mesa',
+    requiresTarget: false,
+    effect: 'shuffle_tools',
+    toastTemplate: '{user} soltó la Paloma loca — todos los cócteles cambiaron de dueño',
+  },
+  {
+    id: 'sex_on_the_beach',
+    name: 'Sex on the Beach',
+    emoji: 'waves',
+    description: 'El próximo turno de quien elijas es reto obligatorio',
+    requiresTarget: true,
+    effect: 'force_dare_target',
+    toastTemplate: '{user} le pidió un Sex on the Beach a {target} — su próximo turno es reto obligatorio',
+  },
+  {
+    id: 'jagerbomb',
+    name: 'Jägerbomb',
+    emoji: 'bolt',
+    description: 'Arranca la papa caliente en manos de quien elijas',
+    requiresTarget: true,
+    effect: 'start_bomb',
+    toastTemplate: '{user} le lanzó una Jägerbomb a {target} — ¡papa caliente!',
+  },
+  {
+    id: 'long_island',
+    name: 'Long Island',
+    emoji: 'orbit',
+    description: 'Desata un evento de caos ahora mismo',
+    requiresTarget: false,
+    effect: 'chaos_now',
+    toastTemplate: '{user} pidió un Long Island — ¡caos en la mesa!',
+  },
+  {
+    id: 'champagne_happy',
+    name: 'Champagne de la casa',
+    emoji: 'star',
+    description: 'Abre la hora feliz: retos cumplidos regalan cóctel',
+    requiresTarget: false,
+    effect: 'happy_hour',
+    toastTemplate: '{user} descorchó champagne — ¡empieza la hora feliz!',
+  },
+  {
+    id: 'copa_para_dos',
+    name: 'Copa para dos',
+    emoji: 'heart',
+    description: 'Te unes a quien elijas: cuando uno bebe, beben los dos',
+    requiresTarget: true,
+    effect: 'bond',
+    toastTemplate: '{user} y {target} comparten copa — almas gemelas por 6 turnos',
   },
 ];
 

@@ -36,6 +36,11 @@ import { ToolsSheet, RulesSheet, MissionSheet, DrinksSheet } from '@/components/
 import { Recap } from '@/components/Game/Recap';
 import { TableIdentity, DesktopTable } from '@/components/Game/DesktopTable';
 import { PlayerSymbol } from '@/components/kit/PlayerSymbol';
+import {
+  CocktailCinematic, TwistPicker, TwistBadge, QuestionMeter, PunishWheel, ClimaxOverlay, BondOverlay, HeatMeter,
+  ReflexOverlay, BottleOverlay, ParanoiaOverlay, HotSeatOverlay, AuctionOverlay, ImpostorOverlay,
+} from '@/components/Game/Extras';
+import { QUESTIONS_FOR_FORCED_DARE } from '@/data/extras';
 
 const NONE_LIST = [];
 const NONE_MAP = {};
@@ -54,6 +59,7 @@ export default function GameClient({ gameId }) {
   const [usingTool, setUsingTool] = useState(false);
   const [levelUpData, setLevelUpData] = useState(null);
   const [toolToast, setToolToast] = useState(null);
+  const [cinematic, setCinematic] = useState(null);
   const [toolTargeting, setToolTargeting] = useState(null);
   const [voteTimeLeft, setVoteTimeLeft] = useState(0);
   const [lightningTimer, setLightningTimer] = useState(LIGHTNING_SECS);
@@ -128,8 +134,12 @@ export default function GameClient({ gameId }) {
     const lte = game.lastToolEffect;
     if (lte && lte.timestamp !== lastToolTsRef.current) {
       if (lastToolTsRef.current !== null) {
-        setToolToast({ text: lte.toastText, emoji: lte.toolEmoji });
-        setTimeout(() => setToolToast(null), 4000);
+        /* Cóctel servido: cinemática grande en todas las pantallas. El resto, toast. */
+        if (lte.kind === 'cocktail') setCinematic(lte);
+        else {
+          setToolToast({ text: lte.toastText, emoji: lte.toolEmoji });
+          setTimeout(() => setToolToast(null), 4000);
+        }
         feel('pop', 'medium');
         if (['curse_life', 'double_penalty'].includes(lte.effect)) doShake();
       }
@@ -207,6 +217,23 @@ export default function GameClient({ gameId }) {
   }, [game?.voteState, voteTimeLeft, gameId, myId]);
 
   const lightningActive = !!game?.lightningMode && !!game?.currentCard;
+
+  /* ── Reto obligatorio: tras 3 preguntas (o un Sex on the Beach) el turno arranca solo ── */
+  const anyMini = !!(game?.mlt || game?.nhie || game?.bomb || game?.reflex || game?.bottle || game?.paranoia || game?.hotSeat || game?.auction || game?.impostor);
+  const blocking = !!(game?.voteState || game?.duelState || game?.revanchaState || anyMini || game?.chaos || game?.waterBreak || game?.punish || game?.climax);
+  const forcedPending = !!game && (!!game.forcedDarePending || !!game.playerEffects?.[game.currentTurnPlayerId]?.forcedDare);
+  const forcedForMe = forcedPending && game?.currentTurnPlayerId === myId && isAlive && !game?.currentCard && !game?.twistChoice;
+  const forcedRef = useRef(null);
+  useEffect(() => {
+    if (!forcedForMe || spinning || blocking) return undefined;
+    const key = `${game.turnCount}-${game.currentTurnPlayerId}`;
+    if (forcedRef.current === key) return undefined;
+    const t = setTimeout(() => {
+      forcedRef.current = key;
+      act(gameId, { action: 'startForcedDare', playerId: myId }).then(r => r?.id && push(r));
+    }, 700);
+    return () => clearTimeout(t);
+  }, [forcedForMe, spinning, blocking, game?.turnCount, game?.currentTurnPlayerId, gameId, myId, push]);
 
   /* ══════ ACCIONES ══════ */
   const handleDrawCard = useCallback(
@@ -324,9 +351,19 @@ export default function GameClient({ gameId }) {
     if (kind === 'nhie') call({ action: 'startNhie' });
     if (kind === 'bomb') call({ action: 'startBomb', playerId: myId });
     if (kind === 'chaos') call({ action: 'triggerChaos' });
+    if (kind === 'reflex') call({ action: 'startReflex' });
+    if (kind === 'bottle') call({ action: 'startBottle' });
+    if (kind === 'paranoia') call({ action: 'startParanoia' });
+    if (kind === 'hotseat') call({ action: 'startHotSeat' });
+    if (kind === 'auction') call({ action: 'startAuction' });
+    if (kind === 'impostor') call({ action: 'startImpostor' });
+    if (kind === 'happy') call({ action: 'startHappyHour' });
   };
 
   const bombCheck = useCallback(() => act(gameId, { action: 'bombCheck' }).then(r => r?.id && push(r)), [gameId, push]);
+  const reflexCheck = useCallback(() => act(gameId, { action: 'reflexCheck' }).then(r => r?.id && push(r)), [gameId, push]);
+  const auctionCheck = useCallback(() => act(gameId, { action: 'auctionCheck' }).then(r => r?.id && push(r)), [gameId, push]);
+  const closeMini = useCallback(() => call({ action: 'partyClose' }), [call]);
 
   /* ── Modo Relámpago (temporizador + auto-"no me atrevo" al expirar) ── */
   useEffect(() => {
@@ -417,12 +454,12 @@ export default function GameClient({ gameId }) {
   const myTools = game.playerTools?.[myId] || [];
   const card = game.currentCard;
   const isGolden = card?.type === 'golden';
-  const miniGame = !!(game.mlt || game.nhie || game.bomb);
+  const miniGame = anyMini;
   const myMission = game.missions?.[myId];
   const rules = game.rules || [];
   const drinks = game.drinks || {};
 
-  const modal = !!(game.voteState || game.duelState || game.revanchaState || miniGame || game.chaos || game.waterBreak);
+  const modal = blocking || !!game.twistChoice;
 
   return (
     <main className={`table-game min-h-dvh flex flex-col ${shake ? 'shake' : ''}`}>
@@ -486,11 +523,14 @@ export default function GameClient({ gameId }) {
             <ActionChip icon={<LuZap size={14} />} label="Relámpago" on={game.lightningMode} onClick={handleLightning} />
           )}
         </div>
-        <DesktopTable player={activePlayer} round={game.turnCount ?? 0} room={gameId} players={players.length} onDraw={handleDrawCard} canDraw={isMyTurn && !card && !spinning && !modal && !sheet && !isDrawing} truthLocked={truthLocked} />
+        <DesktopTable player={activePlayer} round={game.turnCount ?? 0} room={gameId} players={players.length} onDraw={handleDrawCard} canDraw={isMyTurn && !card && !spinning && !modal && !sheet && !isDrawing && !forcedPending} truthLocked={truthLocked} />
       </div>
 
       {/* ═════ Zona central ═════ */}
       <section className="table-stage flex-1 w-full max-w-md mx-auto px-4 py-4 flex flex-col gap-4 justify-center">
+        {/* Termómetro de la fiesta, hora feliz y almas gemelas */}
+        <HeatMeter heat={game.heat || 0} happyHour={game.happyHour} bonds={game.bonds || NONE_LIST} players={players} turn={game.turnCount ?? 0} />
+
         {/* Leyes vigentes */}
         {rules.length > 0 && (
           <button type="button" onClick={() => setSheet('rules')} className="banner text-left" style={{ cursor: 'pointer', color: 'var(--paper)' }}>
@@ -536,7 +576,22 @@ export default function GameClient({ gameId }) {
             onSpinChange={setSpinning}
           />
 
-          {!spinning && isMyTurn && !modal && (
+          {!spinning && (
+            <div className="flex items-center justify-center gap-2 mt-4">
+              <span className="text-[0.62rem] font-bold uppercase tracking-[0.18em]" style={{ color: forcedPending ? 'var(--pink)' : 'var(--subtle)' }}>
+                {forcedPending ? '🔥 Este turno es reto obligatorio' : 'Preguntas hacia el reto obligatorio'}
+              </span>
+              <QuestionMeter count={game.questionCount || 0} goal={QUESTIONS_FOR_FORCED_DARE} pending={forcedPending} />
+            </div>
+          )}
+
+          {!spinning && isMyTurn && !modal && forcedPending && (
+            <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-6 text-center font-display text-lg font-black uppercase" style={{ color: 'var(--pink)' }}>
+              Barajando tu reto obligatorio…
+            </motion.p>
+          )}
+
+          {!spinning && isMyTurn && !modal && !forcedPending && (
             <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="mt-7 flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col items-center gap-1.5">
@@ -568,6 +623,7 @@ export default function GameClient({ gameId }) {
                 </div>
               )}
 
+              <TwistBadge card={card} />
               <CardStage card={card} lives={lives[activePlayer?.id] ?? 3} level={level} />
               {!isGolden && <ReactionBar onReact={handleReact} />}
 
@@ -602,6 +658,7 @@ export default function GameClient({ gameId }) {
 
       <AnimatePresence>
         {toolToast && <ToolToast key="toast" toast={toolToast} />}
+        {cinematic && <CocktailCinematic key={`cine-${cinematic.timestamp}`} fx={cinematic} players={players} onDone={() => setCinematic(null)} />}
         {levelUpData && <LevelUpOverlay key="lvl" data={levelUpData} />}
       </AnimatePresence>
 
@@ -632,6 +689,41 @@ export default function GameClient({ gameId }) {
         {game.bomb && (
           <BombOverlay key="bomb" bomb={game.bomb} players={players} lives={lives} myId={myId}
             onPass={targetId => call({ action: 'bombPass', targetId })} onCheck={bombCheck} onClose={() => call({ action: 'partyClose' })} />
+        )}
+        {game.reflex && (
+          <ReflexOverlay key="reflex" reflex={game.reflex} players={players} lives={lives} myId={myId}
+            onTap={() => act(gameId, { action: 'reflexTap', playerId: myId }).then(r => r?.id && push(r))} onCheck={reflexCheck} onClose={closeMini} />
+        )}
+        {game.bottle && <BottleOverlay key="bottle" bottle={game.bottle} players={players} lives={lives} onClose={closeMini} />}
+        {game.paranoia && (
+          <ParanoiaOverlay key="paranoia" paranoia={game.paranoia} players={players} lives={lives} myId={myId}
+            onPick={targetId => call({ action: 'paranoiaPick', targetId })} onFlip={() => call({ action: 'paranoiaFlip' })}
+            onPass={() => call({ action: 'paranoiaPass' })} onClose={closeMini} />
+        )}
+        {game.hotSeat && (
+          <HotSeatOverlay key="hotseat" hotSeat={game.hotSeat} players={players} lives={lives} myId={myId} isHost={isHost}
+            onAsk={text => call({ action: 'hotSeatAsk', text })} onBegin={() => call({ action: 'hotSeatBegin' })}
+            onNext={drink => call({ action: 'hotSeatNext', drink })} onClose={closeMini} />
+        )}
+        {game.auction && (
+          <AuctionOverlay key="auction" auction={game.auction} players={players} lives={lives} myId={myId}
+            onBid={() => call({ action: 'auctionBid' })} onCheck={auctionCheck} onClose={closeMini} />
+        )}
+        {game.impostor && (
+          <ImpostorOverlay key="impostor" impostor={game.impostor} players={players} lives={lives} myId={myId}
+            onToVote={() => call({ action: 'impostorToVote' })} onVote={targetId => call({ action: 'impostorVote', targetId })} onClose={closeMini} />
+        )}
+        {game.twistChoice && !miniGame && (
+          <TwistPicker key="twist" choice={game.twistChoice} players={players} myId={myId} onPick={twistId => call({ action: 'pickTwist', twistId })} />
+        )}
+        {game.punish && !miniGame && !game.revanchaState && (
+          <PunishWheel key="punish" punish={game.punish} players={players} myId={myId} isHost={isHost} onDone={() => call({ action: 'punishDone' })} />
+        )}
+        {game.climax && !miniGame && !game.punish && (
+          <ClimaxOverlay key="climax" climax={game.climax} onDone={() => call({ action: 'climaxDone' })} />
+        )}
+        {game.bondAnnounce && !miniGame && !game.punish && !game.climax && (
+          <BondOverlay key="bond" bond={game.bondAnnounce} players={players} onDismiss={() => call({ action: 'bondDismiss' })} />
         )}
         {game.chaos && !miniGame && (
           <ChaosOverlay key="chaos" chaos={game.chaos} onDismiss={() => call({ action: 'chaosDismiss' })} />
