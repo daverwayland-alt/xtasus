@@ -161,4 +161,5 @@ error.log
 *.env.local
 *.env.development.local
 *.env.test.local
-*.env.production.local.claude/worktrees/
+*.env.production.local
+.claude/worktrees/

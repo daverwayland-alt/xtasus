@@ -1,5 +1,11 @@
-import Lounge from '@/components/Lounge/Lounge';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'El Lounge — Xtasis', description: 'Quince experiencias para cambiar el rumbo de la noche: juegos, conexiones y cócteles.' };
-
-export default function LoungePage() { return <Lounge />; }
+/**
+ * RetiredLoungePage — Redirige las direcciones antiguas del lounge a la portada.
+ *
+ * Sin parámetros.
+ * @returns {never} Vista React que se renderiza.
+ */
+export default function RetiredLoungePage() {
+  redirect('/');
+}

@@ -1,170 +1,160 @@
-/* Optional browser QA: node scripts/verify-night.cjs [path-to-playwright-package]
-   Requires a locally installed Playwright and Chrome. Does not use a visible browser. */
+/* node scripts/verify-night.cjs [path-to-playwright-package]
+   Requires Chrome and the app running on localhost:3000. */
 const { chromium } = require(process.argv[2] || 'playwright');
 const assert = require('node:assert/strict');
+
+const baseUrl = process.env.XTASIS_QA_URL || 'http://localhost:3000';
+const sequence = ['Verdad', 'Verdad', 'Reto', 'Verdad', 'Verdad', 'Verdad'];
+/**
+ * forcedDialog — Localiza el diálogo de reto obligatorio por su nombre accesible.
+ * @param {import('playwright').Page} page Pantalla de un participante.
+ * @returns {import('playwright').Locator} Selector del diálogo.
+ */
+const forcedDialog = page => page.getByRole('dialog', { name: 'Reto obligatorio' });
+/**
+ * drawButton — Localiza el botón para extraer el tipo de carta solicitado.
+ * @param {import('playwright').Page} page Pantalla de un participante.
+ * @param {string} type Verdad o reto.
+ * @returns {import('playwright').Locator} Selector del control de extracción.
+ */
+const drawButton = (page, type) => page.getByRole('button', { name: type, exact: true });
+/**
+ * voteYes — Aprueba la carta en la votación activa.
+ * @param {import('playwright').Page} page Pantalla desde la cual se emite el voto.
+ * @returns {Promise<void>} Finaliza al pulsar el botón de aprobación.
+ */
+const voteYes = page => page.getByRole('button', { name: /👍 Sí/ }).click();
+
+/**
+ * assertNoOverflow — Comprueba que la página cabe en el ancho disponible.
+ * @param {import('playwright').Page} page Pantalla que se va a inspeccionar.
+ * @returns {Promise<void>} Finaliza si no hay desbordamiento o falla con las medidas.
+ */
+async function assertNoOverflow(page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  if (overflow > 0) {
+    const elements = await page.evaluate(() => [...document.querySelectorAll('body *')]
+      .filter(element => element.getBoundingClientRect().right > innerWidth + 1)
+      .slice(0, 12).map(element => [element.tagName, element.className, element.getBoundingClientRect().right]));
+    assert.fail(JSON.stringify({ overflow, elements }));
+  }
+}
 
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
-    page.setDefaultTimeout(8000);
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    const results = [];
-    const pass = name => { results.push(name); console.log('PASS:', name); };
-    const open = async name => { await page.getByRole('button', { name: new RegExp(name) }).click(); await page.getByRole('dialog').waitFor(); };
-    const close = async () => { await page.getByRole('button', { name: 'Cerrar', exact: true }).click(); await page.getByRole('dialog').waitFor({ state: 'hidden' }); };
-    await page.goto('http://localhost:3000/lounge');
-    assert.equal(await page.locator('.lounge-tool').count(), 15);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-    pass('15 experiences, mobile has no overflow');
-
-    await open('Ritual de la noche');
-    await page.getByRole('button', { name: 'Descubrir pregunta' }).click();
-    await page.getByRole('button', { name: /La tensión/ }).click();
-    await page.getByRole('button', { name: 'Descubrir pregunta' }).click();
-    await page.waitForFunction(() => document.querySelector('.lounge-prompt .eyebrow').textContent.includes('ACTO 03'));
-    pass('guided three-act journey'); await close();
-
-    await open('El oráculo');
-    await page.getByRole('button', { name: 'Descubrir pregunta' }).click();
-    await page.waitForFunction(() => !document.querySelector('.lounge-prompt>p').textContent.includes('Las mejores conversaciones'));
-    const question = await page.locator('.lounge-prompt>p').innerText();
-    await page.getByRole('button', { name: 'Guardar pregunta' }).click();
-    await close(); await page.reload(); await open('La colección');
-    await page.getByRole('dialog').getByText(question, { exact: true }).waitFor();
-    pass('oracle and favorites persist after reload'); await close();
-
-    await open('Química a ciegas');
-    await page.getByRole('button', { name: /Persona 1 · empezar/ }).click();
-    for (let i = 0; i < 5; i++) await page.locator('.lounge-panel .night-button.secondary').first().click();
-    await page.getByRole('button', { name: 'Soy la persona 2. Vamos.' }).click();
-    for (let i = 0; i < 5; i++) await page.locator('.lounge-panel .night-button.secondary').first().click();
-    assert.match(await page.locator('.big-score').innerText(), /5/);
-    pass('private chemistry answers and 5/5 matching'); await close();
-
-    await open('Dos tentaciones');
-    await page.getByLabel('Personas en la mesa').selectOption('2');
-    await page.locator('.dilemma-options button').first().click();
-    await page.getByRole('button', { name: 'Listo para votar' }).click();
-    await page.locator('.dilemma-options button').last().click();
-    assert.deepEqual(await page.locator('.dilemma-options b').allTextContents(), ['50%', '50%']);
-    pass('hidden voting and exact result'); await close();
-
-    await open('Azar & destino');
-    await page.locator('textarea').fill('Alex, Val, Dani');
-    await page.getByRole('button', { name: 'Parejas', exact: true }).click();
-    await page.getByRole('button', { name: 'Invocar al destino' }).click();
-    await page.waitForFunction(() => !document.querySelector('.destiny-orb').classList.contains('spinning'));
-    assert.equal((await page.locator('.roulette-result').innerText()).split(' & ').length, 3);
-    pass('roulette includes odd guest in a trio'); await close();
-
-    await open('El infiltrado');
-    await page.locator('textarea').fill('Alex, Val, Dani');
-    await page.getByRole('button', { name: 'Repartir identidades' }).click();
-    for (let i = 0; i < 3; i++) {
-      await page.getByRole('button', { name: /ver mi rol/ }).click();
-      await page.getByRole('button', { name: 'Ocultar y pasar' }).click();
+    /**
+     * openPage — Inicia una pantalla aislada para un participante de prueba.
+     * @param {number} width Ancho del área visible en píxeles.
+     * @param {number} height Alto del área visible en píxeles.
+     * @returns {Promise<import('playwright').Page>} Página configurada para verificar el juego.
+     */
+    async function openPage(width, height) {
+      const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+      page.setDefaultTimeout(15000);
+      page.on('pageerror', error => errors.push(error.message));
+      return page;
     }
-    await page.getByRole('button', { name: 'Revelar al infiltrado' }).click();
-    await page.getByRole('button', { name: 'Nueva ronda', exact: true }).waitFor();
-    pass('spy private dealing and reveal'); await close();
 
-    await open('Cinco segundos');
-    await page.getByRole('button', { name: 'Arrancar el reloj' }).click();
-    await page.getByRole('button', { name: 'Lo logré +1' }).click();
-    await page.getByText('1 puntos', { exact: true }).waitFor();
-    pass('five second round and score'); await close();
+    const local = await openPage(320, 500);
+    await local.goto(baseUrl + '/lounge');
+    await local.waitForURL(baseUrl + '/');
+    await local.getByRole('heading', { name: 'Verdad o reto' }).waitFor();
+    assert.match(await local.locator('meta[name="robots"]').getAttribute('content'), /noindex/);
+    await assertNoOverflow(local);
+    await local.getByRole('link', { name: 'Jugar en esta pantalla' }).click();
+    await local.getByPlaceholder('Jugador 1', { exact: true }).pressSequentially('Alex');
+    await local.getByPlaceholder('Jugador 2', { exact: true }).pressSequentially('Cris');
+    await local.evaluate(() => { Math.random = () => 0.72; });
+    await local.getByRole('button', { name: 'Comenzar con 2' }).click();
 
-    await open('Entre líneas');
-    await page.getByRole('button', { name: 'Turno del equipo A' }).click();
-    await page.getByRole('button', { name: 'Adivinada +1' }).click();
-    assert.match(await page.locator('.team-score').innerText(), /1/);
-    pass('taboo team score and forbidden-word cards'); await close();
+    for (const type of sequence) {
+      await drawButton(local, type).click();
+      await local.getByRole('button', { name: /Cumplí/ }).click();
+      await voteYes(local);
+    }
 
-    await open('Atelier de cócteles');
-    await page.getByRole('button', { name: 'Sin alcohol', exact: true }).click();
-    assert.equal(await page.locator('.recipe-option').count(), 3);
-    await page.getByRole('button', { name: /Cherry Kiss/ }).click();
-    await page.getByText('120 ml', { exact: true }).waitFor();
-    pass('mocktail filter and quantities for two servings'); await close();
+    const localDialog = forcedDialog(local);
+    await localDialog.waitFor();
+    assert.equal(await localDialog.count(), 1);
+    assert.match(await localDialog.innerText(), /Tres verdades seguidas/);
+    await assertNoOverflow(local);
+    await local.keyboard.press('Escape');
+    assert.equal(await localDialog.isVisible(), true);
+    await localDialog.getByRole('button').first().click();
+    await localDialog.waitFor({ state: 'hidden' });
+    await local.locator('.playcard-dare').waitFor();
+    console.log('PASS: racha reiniciada por reto y un solo modal en pantalla compartida a 320px');
 
-    await open('Paisaje sonoro');
-    await page.getByRole('button', { name: 'Encender la atmósfera' }).click();
-    await page.getByRole('button', { name: 'Pausar ambiente' }).waitFor();
-    await page.getByRole('button', { name: 'Pausar ambiente' }).click();
-    pass('WebAudio starts and stops'); await close();
-
-    await open('La invitación');
-    const invitationDownload = page.waitForEvent('download');
-    await page.getByRole('button', { name: /Descargar pase en PNG/ }).click();
-    const invitation = await invitationDownload;
-    assert.equal(invitation.suggestedFilename(), 'xtasis-invitacion.png');
-    await invitation.saveAs('doc/night-invitation.png');
-    pass('real invitation PNG download with QR'); await close();
-
-    await open('Tu propio mazo');
-    await page.getByLabel('Una pregunta, un reto, una idea').fill('Mi pregunta de prueba');
-    await page.getByRole('button', { name: /Añadir carta/ }).click();
-    await page.getByRole('button', { name: 'Sacar una carta' }).click();
-    await page.locator('.lounge-prompt>p').getByText('Mi pregunta de prueba', { exact: true }).waitFor();
-    await page.locator('input[type=file]').setInputFiles({ name: 'deck.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(['Pregunta importada'])) });
-    await page.getByText('Pregunta importada', { exact: true }).waitFor();
-    const deckDownload = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Exportar', exact: true }).click();
-    assert.equal((await deckDownload).suggestedFilename(), 'xtasis-mi-mazo.json');
-    await close(); await page.reload(); await open('Tu propio mazo');
-    await page.getByText('Pregunta importada', { exact: true }).waitFor();
-    pass('deck writing, drawing, import, export and reload persistence'); await close();
-
-    await open('El itinerario');
-    await page.getByLabel('Próximo acto').fill('El cierre');
-    await page.getByRole('button', { name: 'Añadir al itinerario' }).click();
-    await page.getByRole('button', { name: 'Iniciar', exact: true }).first().click();
-    await page.locator('.planner-timer').waitFor();
-    pass('itinerary editing and countdown'); await close();
-
-    await open('La cuenta, clara');
-    await page.getByLabel('Cuenta antes de propina · MXN').fill('100');
-    await page.locator('.bill-total strong').getByText('$110.00', { exact: true }).waitFor();
-    assert.equal(await page.locator('.result-row strong').first().innerText(), '$27.50');
-    pass('bill and tip split'); await close();
-
-    await page.getByLabel('Buscar experiencias').fill('noexistentxyz');
-    await page.getByRole('heading', { name: 'No encontramos ese plan.' }).waitFor();
-    await page.getByRole('button', { name: 'Ver todas las experiencias' }).click();
-    assert.equal(await page.locator('.lounge-tool').count(), 15);
-    pass('search empty state and recovery');
-
-    await page.goto('http://localhost:3000/offline?level=2');
-    await page.getByPlaceholder('Jugador 1').fill('Alex');
-    await page.getByPlaceholder('Jugador 2').fill('Val');
-    await page.getByRole('button', { name: /Comenzar con 2/ }).click();
-    await page.getByRole('button', { name: 'Ajustes', exact: true }).waitFor();
-    pass('existing local game setup still starts');
-    await page.goto('http://localhost:3000');
-    await page.getByRole('button', { name: 'Que empiece la noche' }).click();
-    await page.waitForURL(/\/lobby\/[A-Z0-9]{4}/);
-    const roomUrl = page.url().split('?')[0];
-    await page.getByPlaceholder('Ej. Diablo24').fill('Host QA');
-    await page.getByRole('button', { name: /Tomar asiento/ }).click();
-    const guestContext = await browser.newContext({ reducedMotion: 'reduce' });
-    const guest = await guestContext.newPage();
-    guest.setDefaultTimeout(8000);
-    guest.on('pageerror', error => errors.push(error.message));
-    await guest.goto(roomUrl);
-    await guest.getByPlaceholder('Ej. Diablo24').fill('Guest QA');
+    const host = await openPage(1440, 900);
+    const guest = await openPage(390, 844);
+    await host.goto(baseUrl);
+    await assertNoOverflow(host);
+    await host.getByRole('button', { name: 'Crear sala' }).click();
+    await host.waitForURL(/\/lobby\//);
+    const roomId = new URL(host.url()).pathname.split('/').at(-1);
+    await host.getByPlaceholder('Ej. Diablo24').fill('Alex');
+    await host.getByRole('button', { name: /Tomar asiento/ }).click();
+    await guest.goto(baseUrl);
+    await guest.getByRole('button', { name: 'Tengo un código' }).click();
+    await guest.getByLabel('Código de sala').fill(roomId.toLowerCase());
+    await guest.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await guest.waitForURL(/\/lobby\//);
+    await guest.getByPlaceholder('Ej. Diablo24').fill('Cris');
     await guest.getByRole('button', { name: /Tomar asiento/ }).click();
-    await page.getByRole('button', { name: 'Comenzar la noche' }).click();
-    await page.waitForURL(/\/game\//);
+    await host.getByRole('button', { name: 'Comenzar la noche' }).click();
+    await host.waitForURL(/\/game\//);
     await guest.waitForURL(/\/game\//);
-    await page.getByRole('button', { name: /Sortear primer turno/ }).click();
-    await page.getByRole('button', { name: 'Ajustes', exact: true }).waitFor();
-    await guest.getByRole('button', { name: 'Ajustes', exact: true }).waitFor();
-    await page.screenshot({ path: 'doc/night-game.png', fullPage: true });
-    await guestContext.close();
-    pass('create room, two isolated players, SSE and synchronized game start');
+    await host.getByRole('button', { name: /Sortear primer turno/ }).click();
+    for (const participant of [host, guest]) await participant.evaluate(() => { Math.random = () => 0.72; });
+    /**
+     * room — Consulta la instantánea de la sala bajo prueba.
+     *
+     * Sin parámetros.
+     * @returns {Promise<object>} Estado serializado de la sala activa.
+     */
+    const room = async () => (await host.request.get(baseUrl + '/api/game/' + roomId)).json();
+    const hostId = await host.evaluate(() => sessionStorage.getItem('playerId'));
+    /**
+     * currentPages — Ordena las pantallas de acuerdo con el participante en turno.
+     *
+     * Sin parámetros.
+     * @returns {Promise<import('playwright').Page[]>} Pantalla activa seguida de la que observa.
+     */
+    const currentPages = async () => (await room()).currentTurnPlayerId === hostId ? [host, guest] : [guest, host];
+
+    for (const [index, type] of sequence.entries()) {
+      const [active] = await currentPages();
+      await drawButton(active, type).click();
+      await active.getByRole('button', { name: /Cumplí/ }).click();
+      await active.waitForFunction(async ({ roomId, index }) => {
+        const response = await fetch('/api/game/' + roomId, { cache: 'no-store' });
+        const state = await response.json();
+        return state.turnCount >= index + 1 && !state.voteState && !state.currentCard;
+      }, { roomId, index }, { polling: 200 });
+      const expectedCount = [1, 2, 0, 1, 2, 0][index];
+      const state = await room();
+      assert.equal(state.questionCount, expectedCount);
+    }
+
+    const [active, waiting] = await currentPages();
+    const activeDialog = forcedDialog(active);
+    const waitingDialog = forcedDialog(waiting);
+    await activeDialog.waitFor();
+    await waitingDialog.waitFor();
+    assert.equal(await activeDialog.count(), 1);
+    assert.equal(await waitingDialog.count(), 1);
+    assert.equal(await waitingDialog.getByRole('button').first().isDisabled(), true);
+    await activeDialog.getByRole('button').first().click();
+    await activeDialog.waitFor({ state: 'hidden' });
+    await waitingDialog.waitFor({ state: 'hidden' });
+    await active.locator('.playcard-dare').waitFor();
+    await waiting.locator('.playcard-dare').waitFor();
+    assert.equal((await room()).forcedDarePending, false);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ checks: results.length, javascriptErrors: errors }, null, 2));
-  } finally { await browser.close(); }
+    console.log('PASS: invitación por código, una sola selección y reto sincronizado entre dos dispositivos');
+  } finally {
+    await browser.close();
+  }
 })().catch(error => { console.error(error); process.exitCode = 1; });

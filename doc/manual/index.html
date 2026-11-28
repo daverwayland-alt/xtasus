@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<title>Xtasis · Manual técnico</title>
+<meta name="author" content="Xtasis">
+<style>
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #271c23; background: #fff; font: 10.5pt/1.48 "Segoe UI", sans-serif; print-color-adjust: exact; }
+.page { position: relative; width: 210mm; min-height: 297mm; padding: 18mm 19mm 22mm; background: #fcf8f6; break-after: page; }
+.page:last-child { break-after: auto; }
+.folio { position: absolute; inset: auto 19mm 11mm; display: flex; justify-content: space-between; padding-top: 3mm; border-top: 1px solid #ddc8cd; font-size: 8pt; color: #69394b; }
+.kicker { margin: 0 0 5mm; letter-spacing: .16em; text-transform: uppercase; font-size: 8.3pt; font-weight: 700; color: #83344f; }
+h1, h2, h3 { margin: 0; }
+h1, h2 { font-family: Georgia, serif; font-weight: 400; line-height: 1.03; letter-spacing: -.035em; }
+h1 { font-size: 65pt; }
+h2 { font-size: 36pt; margin-bottom: 5mm; }
+h3 { font-size: 12.4pt; margin: 5mm 0 1.8mm; color: #552538; }
+p, ul, ol { margin: 0 0 3.5mm; }
+li + li { margin-top: 1.6mm; }
+ul, ol { padding-left: 6mm; }
+.lead { max-width: 155mm; font: 14pt/1.4 Georgia, serif; color: #69394b; margin-bottom: 6mm; }
+.cover { background: #1d111a; color: #fae9e8; display: flex; flex-direction: column; }
+.cover .kicker, .cover .folio { color: #edb4c3; }
+.cover .folio { border-color: #b1738c65; }
+.wordmark { font-size: 14pt; font-weight: 800; margin-bottom: 17mm; }
+.wordmark span { color: #f4a8bc; }
+.cover p { color: #e4b7c5; }
+.cover img { width: 100%; height: 110mm; object-fit: cover; margin: 9mm 0 7mm; border-radius: 3mm; }
+.cover .edition { font-size: 9pt; letter-spacing: .08em; }
+strong { color: #422232; }
+a { color: #83344f; text-decoration: underline; text-underline-offset: 2px; }
+a:focus { outline: 1px solid #83344f; }
+code, pre { font-family: Consolas, monospace; }
+code { font-size: .9em; color: #76324a; overflow-wrap: anywhere; }
+pre { margin: 4mm 0; background: #24151f; color: #f5e9ec; font-size: 8.5pt; padding: 4mm; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 2mm; }
+table { border-collapse: collapse; width: 100%; margin: 4mm 0 5mm; font-size: 9.2pt; }
+th { text-align: left; color: #642f44; background: #f1e4e7; font-weight: 700; }
+td, th { padding: 2.4mm 3mm; border-bottom: 1px solid #e6d6db; vertical-align: top; }
+tbody tr:nth-child(even) td { background: #f9f1f2; }
+.note { padding: 3.8mm 4.5mm; background: #f4e8ec; border-left: 1.3mm solid #a34869; margin: 5mm 0; }
+.note p:last-child { margin: 0; }
+.toc { list-style: none; padding: 0; margin: 7mm 0; }
+.toc li { padding: 1.8mm 0; border-bottom: 1px solid #e8d9df; margin: 0; }
+.toc a { display: flex; justify-content: space-between; text-decoration: none; color: #442335; }
+figure { margin: 5mm 0; }
+figure img { display: block; width: 100%; border: 1px solid #c5a7b1; border-radius: 2mm; }
+#reglas figure img { max-height: 72mm; width: auto; max-width: 100%; margin-inline: auto; }
+#diagnostico figure img { max-height: 62mm; width: auto; max-width: 100%; margin-inline: auto; }
+#diagnostico td, #diagnostico th, #mantenimiento td, #mantenimiento th { padding-block: 1.8mm; }
+#diagnostico figure, #mantenimiento pre { margin-block: 3mm; }
+.image-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 4mm 0; }
+.image-pair figure { margin: 0; }
+.image-pair img { aspect-ratio: 8 / 5; object-fit: cover; }
+figcaption { font-size: 8.5pt; color: #6b4355; margin-top: 2mm; }
+.flow { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 4mm; margin: 4mm 0; }
+.flow > div { padding: 3mm; background: #f1e4e7; border-radius: 2mm; font-size: 9pt; }
+.flow strong { display: block; }
+.flow .both { grid-column: 1 / -1; text-align: center; background: #291823; color: #edc4d1; }
+.flow .both strong { color: #fff3f6; }
+.flow .arrow { text-align: center; padding: 0; background: none; color: #913d5b; }
+@media screen { body { background: #e7d7de; } .page { margin: 12mm auto; box-shadow: 0 5px 35px #2b172828; } }
+</style>
+</head>
+<body>
+<main>
+<section class="page cover" id="portada" aria-label="Portada">
+  <div class="wordmark">xtasis<span>.</span></div>
+  <p class="kicker">Guía para mantenedores · JavaScript y Next.js</p>
+  <h1>Manual<br>técnico</h1>
+  <p class="lead">Arquitectura del juego, catálogo de contenido y operación de salas.</p>
+  <img src="../../public/images/xtasis-deck.webp" alt="Dos naipes color vino sobre terciopelo oscuro">
+  <p class="edition">Referencia de la aplicación 0.1.0</p>
+  <div class="folio"><span>Xtasis · Verdad o reto</span><span>01</span></div>
+</section>
+
+<section class="page" id="inicio">
+  <p class="kicker">Orientación</p><h2>Cómo usar el manual</h2>
+  <p class="lead">Empieza por la arquitectura si vas a mantener el código. Ve directo al catálogo si vas a editar las cartas.</p>
+  <ol class="toc">
+    <li><a href="#arquitectura">Arquitectura y módulos <span>03</span></a></li>
+    <li><a href="#catalogo">Catálogo de cartas y edición <span>04</span></a></li>
+    <li><a href="#reglas">Motor del turno y reto obligatorio <span>05</span></a></li>
+    <li><a href="#experiencia">Superficies, diseño y movimiento <span>06</span></a></li>
+    <li><a href="#api">Referencia HTTP y eventos <span>07</span></a></li>
+    <li><a href="#estado">Estado, sesión y ciclo de vida <span>08</span></a></li>
+    <li><a href="#modos">Minijuegos, comodines y recompensas <span>09</span></a></li>
+    <li><a href="#pruebas">Pruebas y operación <span>10</span></a></li>
+    <li><a href="#diagnostico">Diagnóstico y alcance del acceso <span>11</span></a></li>
+    <li><a href="#mantenimiento">Mantenimiento y convenciones <span>12</span></a></li>
+  </ol>
+  <h3>Primera ejecución</h3>
+  <pre>npm install
+npm run dev</pre>
+  <p>Abre <a href="http://localhost:3000/">localhost:3000</a>. Para una prueba local, elige <b>Jugar en esta pantalla</b>, agrega dos participantes y saca una carta. Para una sala sincronizada, crea una sala y prueba el código en otra sesión de navegador.</p>
+  <div class="note"><p>Trabaja con la versión de Next que fija el proyecto. Antes de tocar rutas, servidores o límites de cliente, consulta sus guías en <code>node_modules/next/dist/docs/</code> y las reglas del repositorio.</p></div>
+  <div class="folio"><span>Xtasis · Manual técnico</span><span>02</span></div>
+</section>
+
+<section class="page" id="arquitectura">
+  <p class="kicker">Estructura</p><h2>Arquitectura y módulos</h2>
+  <p class="lead">Las rutas controlan el acceso a pantallas y endpoints. El juego vive en una sola funcionalidad modular.</p>
+  <figure aria-label="Diagrama de dependencias">
+    <div class="flow">
+      <div class="both"><strong>App Router · src/app</strong>Portada, rutas de juego, lobby y handlers HTTP</div>
+      <div class="arrow">↓</div><div class="arrow">↓</div>
+      <div><strong>Pantallas React</strong>LocalGame, Lobby, RoomGame</div>
+      <div><strong>Servidor Node.js</strong>Handlers, almacén, efectos de sala y SSE</div>
+      <div class="arrow">↓</div><div class="arrow">↓</div>
+      <div><strong>Componentes del juego</strong>Mesa, paneles, modos, overlays, resumen</div>
+      <div><strong>Motor</strong>Extracción, vidas, rachas, minijuegos y efectos</div>
+      <div class="both"><strong>Catálogo de juego · content/</strong>Mazo, comodines, preguntas especiales, eventos y símbolos</div>
+    </div><figcaption>Las pantallas local y en línea comparten catálogo, selección de cartas y componentes. El estado de sala se mantiene en Node.</figcaption>
+  </figure>
+  <table>
+    <thead><tr><th>Ruta en el proyecto</th><th>Responsabilidad</th></tr></thead>
+    <tbody>
+      <tr><td><code>src/features/game/content/</code></td><td>Datos editables por nivel o modo que importa la aplicación.</td></tr>
+      <tr><td><code>src/features/game/engine/</code></td><td>Lógica de selección y reglas. <code>party.js</code> y <code>special-modes.js</code> preparan parches.</td></tr>
+      <tr><td><code>src/features/game/server/</code></td><td>Operaciones con estado de sala y resolución de ciertos efectos.</td></tr>
+      <tr><td><code>src/features/game/client/</code></td><td>Identidad del navegador, acciones y sincronización.</td></tr>
+      <tr><td><code>src/shared/</code></td><td>Controles reutilizables, layout, preferencias, audio y bloqueo de pantalla.</td></tr>
+    </tbody>
+  </table>
+  <div class="folio"><span>Xtasis · Arquitectura</span><span>03</span></div>
+</section>
+
+<section class="page" id="catalogo">
+  <p class="kicker">Referencia y edición</p><h2>Catálogo de cartas</h2>
+  <p class="lead">Abre <code>src/features/game/content/deck.js</code>. Cada sección lleva un comentario con su nivel y tipo.</p>
+  <table>
+    <thead><tr><th>Nivel</th><th>Verdades</th><th>Retos</th><th>Total</th></tr></thead>
+    <tbody><tr><td>1 · Insinuación</td><td>83</td><td>63</td><td>146</td></tr>
+      <tr><td>2 · Seducción</td><td>84</td><td>68</td><td>152</td></tr>
+      <tr><td>3 · Xtasis</td><td>60</td><td>67</td><td>127</td></tr>
+      <tr><th>Total</th><th>227</th><th>198</th><th>425</th></tr>
+    </tbody>
+  </table>
+  <h3>Agregar una verdad o reto</h3>
+  <ol>
+    <li>Busca el comentario de nivel y tipo. Verifica que el tono corresponda a la sección.</li>
+    <li>Añade una pareja de número y texto. En este ejemplo <code>426</code> está libre en la versión documentada.</li>
+    <li>Si quieres mencionar a alguien distinto de quien juega, usa <code>{player1}</code>. Para una segunda persona usa <code>{player2}</code>. El motor resuelve los nombres al sacar la carta.</li>
+    <li>Inicia una partida local de ese nivel. Comprueba texto, signos, sustitución y legibilidad en pantalla estrecha.</li>
+  </ol>
+  <pre>// En la sección de verdades del nivel que corresponda
+[426, '¿Qué canción elegirías para describir a {player1}?'],</pre>
+  <div class="note"><p><b>Identidad de una carta.</b> Su número se almacena en <code>playedCards</code>. Puedes reordenar los registros para editar. Conserva los IDs ya asignados y usa un número libre en toda la baraja.</p></div>
+  <h3>Otros textos del juego</h3>
+  <p><code>modes.js</code> reúne preguntas grupales, misiones, pausas y eventos. <code>special-modes.js</code> reúne Botella, Paranoia, Silla caliente, Impostor, retos colectivos y complementos. <code>doc/archive/legacy-seeds.txt</code> conserva el material del generador retirado.</p>
+  <div class="folio"><span>Xtasis · Catálogo</span><span>04</span></div>
+</section>
+
+<section class="page" id="reglas">
+  <p class="kicker">Comportamiento</p><h2>El ciclo de un turno</h2>
+  <p class="lead">Elección de carta, respuesta, resolución y siguiente participante.</p>
+  <ol>
+    <li><b>Sorteo.</b> La mesa señala al participante activo y bloquea las opciones mientras la ruleta gira o hay un modal.</li>
+    <li><b>Extracción.</b> La elección de verdad, reto o azar usa <code>engine/draw-card.js</code>. El motor busca primero cartas nuevas del mismo nivel y tipo. Si se agotan, prueba cartas nuevas del tipo en otros niveles y después vuelve al conjunto del nivel actual.</li>
+    <li><b>Resolución.</b> «Cumplí» abre una votación cuando hay otras personas con vidas. «No me atrevo» pasa la carta y aplica las reglas de pérdida, comodines o castigo que correspondan.</li>
+    <li><b>Cambio.</b> El motor toma el estado resultante, puede añadir eventos de turno y elige un participante que siga en pie. La sesión se cierra al identificar al ganador.</li>
+  </ol>
+  <h3>Tres verdades consecutivas</h3>
+  <p>La racha pertenece a la mesa. Una carta de otro tipo corta la secuencia. La tercera verdad marca <code>forcedDarePending</code>. Al quedar libre el siguiente turno, el juego prepara un reto y tres complementos. El participante activo elige en el modal. Las demás pantallas observan la elección.</p>
+  <figure><img src="figures/reto-obligatorio.webp" alt="Modal de reto obligatorio con tres complementos seleccionables"><figcaption>En el modo local, la persona en turno elige un complemento desde la pantalla compartida.</figcaption></figure>
+  <p>El complemento puede anotar una consecuencia inmediata o cambiar el resultado tras la votación. Ciertos efectos preparan un reto encadenado. <code>TwistBadge</code> mantiene visible el complemento sobre la carta activa.</p>
+  <div class="folio"><span>Xtasis · Motor del turno</span><span>05</span></div>
+</section>
+
+<section class="page" id="experiencia">
+  <p class="kicker">Interfaz</p><h2>La experiencia de juego</h2>
+  <p class="lead">Paleta vino, tipografía editorial y acciones al alcance en una pantalla privada.</p>
+  <div class="image-pair">
+    <figure><img src="figures/inicio.webp" alt="Inicio de Xtasis con el acceso a sala privada y una carta ilustrada"><figcaption>Inicio y acceso a una sala.</figcaption></figure>
+    <figure><img src="figures/preparacion.webp" alt="Preparación con un abanico de naipes sobre el fondo y el formulario para jugadores"><figcaption>Preparación antes de iniciar la mesa local.</figcaption></figure>
+  </div>
+  <h3>Superficies</h3>
+  <ul>
+    <li><b>Portada.</b> Crear sala, ingresar un código o iniciar la mesa local. Los botones secundarios abren Ayuda y Ajustes.</li>
+    <li><b>Preparación.</b> Nombres y símbolo, intensidad inicial en modo local, código y QR en el vestíbulo.</li>
+    <li><b>Mesa.</b> Ruleta, carta, paneles y participantes. En escritorio están disponibles los atajos <code>1</code>, <code>2</code> y <code>3</code> cuando el turno permite sacar carta.</li>
+  </ul>
+  <h3>Movimiento y carga</h3>
+  <p><code>CardStage</code> revela el texto palabra por palabra con opacidad y mantiene la geometría. Motion respeta la preferencia del dispositivo. El desfase de las palabras tiene un límite para que las cartas largas no retrasen la lectura. En la portada, el acercamiento de imagen solo se activa con puntero preciso.</p>
+  <p>Los recursos nuevos se guardan como archivos. La portada usa un WebP comprimido. La pantalla compartida usa un PNG con transparencia real y entrega optimizada de Next.</p>
+  <div class="folio"><span>Xtasis · UX y UI</span><span>06</span></div>
+</section>
+
+<section class="page" id="api">
+  <p class="kicker">Referencia HTTP</p><h2>API de salas y eventos</h2>
+  <p class="lead">Todos los endpoints de partida se encuentran en <code>src/app/api/game/</code>.</p>
+  <table>
+    <thead><tr><th>Operación</th><th>Resultado</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST /api/game</code></td><td>Crea una sala y devuelve el estado inicial con HTTP 201. El cuerpo no configura la partida.</td></tr>
+      <tr><td><code>GET /api/game/{id}</code></td><td>Devuelve la instantánea de sala. Un código inexistente da 404.</td></tr>
+      <tr><td><code>POST /api/game/{id}</code></td><td>Recibe una acción JSON. Normalmente devuelve la sala actualizada. <code>join</code> y <code>rejoin</code> devuelven <code>{ game, player }</code> cuando tienen éxito.</td></tr>
+      <tr><td><code>GET /api/game/{id}/stream</code></td><td>Abre un canal SSE <code>text/event-stream</code> con la instantánea inicial, cambios y latidos. Un código inexistente da 404.</td></tr>
+    </tbody>
+  </table>
+  <h3>Acciones por dominio</h3>
+  <table>
+    <tbody>
+      <tr><th>Ingreso y ajustes</th><td><code>join</code>, <code>rejoin</code>, <code>update</code>, <code>submitConfession</code>, <code>setPartyOptions</code>.</td></tr>
+      <tr><th>Cartas y resolución</th><td><code>completeCard</code>, <code>skipCard</code>, <code>vote</code>, <code>duelVote</code>, <code>returnChoice</code>, <code>nextTurn</code>.</td></tr>
+      <tr><th>Reto forzado y comodines</th><td><code>startForcedDare</code>, <code>pickTwist</code>, <code>initTools</code>, <code>useTool</code>.</td></tr>
+      <tr><th>Eventos grupales</th><td><code>react</code>, <code>drink</code>, <code>addRule</code>, <code>removeRule</code>, <code>waterAck</code>, <code>missionDone</code>.</td></tr>
+      <tr><th>Minijuegos</th><td>El prefijo de cada modo identifica su acción. La matriz del capítulo 09 da sus módulos de referencia.</td></tr>
+    </tbody>
+  </table>
+  <pre>{
+  "action": "pickTwist",
+  "playerId": "identificador-del-participante",
+  "twistId": "identificador-del-complemento-visible"
+}</pre>
+  <p><code>act()</code> envía las acciones desde el navegador. <code>RoomGame</code> incorpora al instante la respuesta recibida y sigue escuchando los eventos posteriores.</p>
+  <div class="folio"><span>Xtasis · API</span><span>07</span></div>
+</section>
+
+<section class="page" id="estado">
+  <p class="kicker">Ciclo de vida</p><h2>Estado y sincronización</h2>
+  <p class="lead">La sala vive en la memoria del proceso Node. El navegador conserva sus preferencias y su identidad reciente.</p>
+  <table>
+    <thead><tr><th>Campos de sala</th><th>Qué representan</th></tr></thead>
+    <tbody>
+      <tr><td><code>id</code>, <code>status</code>, <code>players</code></td><td>Código de invitación, fase y participantes.</td></tr>
+      <tr><td><code>currentTurnPlayerId</code>, <code>currentCard</code>, <code>playedCards</code>, <code>turnCount</code></td><td>Turno en curso, carta visible, historial e índice de turno.</td></tr>
+      <tr><td><code>playerLives</code>, <code>playerEffects</code>, <code>playerTools</code>, <code>playerGoldenCards</code></td><td>Vidas, efectos vigentes, comodines y cartas doradas por participante.</td></tr>
+      <tr><td><code>questionCount</code>, <code>forcedDarePending</code>, <code>twistChoice</code></td><td>Racha de verdades, reto pendiente y complementos seleccionables.</td></tr>
+      <tr><td><code>voteState</code>, <code>duelState</code>, <code>revanchaState</code></td><td>Fases que bloquean el flujo normal hasta su resolución.</td></tr>
+      <tr><td><code>stats</code>, <code>missions</code>, <code>drinks</code>, <code>winnerId</code></td><td>Información del resumen, progreso y ganador.</td></tr>
+    </tbody>
+  </table>
+  <h3>Conexión y reconexión</h3>
+  <p>El servidor usa <code>subscribe</code> y <code>notify</code> para distribuir instantáneas y manda un latido cada 15 segundos. <code>useGameStream</code> incorpora el estado si cambió, activa sondeo cada 1.5 segundos al caer el flujo y reintenta EventSource. Cinco respuestas 404 consecutivas durante el sondeo disparan la acción de sala perdida.</p>
+  <h3>Persistencia y caducidad</h3>
+  <p><code>room-store.js</code> guarda salas en <code>globalThis</code>. El mantenimiento de salas inactivas ocurre al crear una nueva y usa una ventana de seis horas. Un reinicio de proceso elimina las salas guardadas en memoria. El modo local vive en el estado de React de la pestaña.</p>
+  <p><code>xtasis_session</code> guarda el último código e identidad y tiene una vigencia de seis horas según su propia fecha. <code>sessionStorage</code> mantiene la identidad de la pestaña. <code>xtasis_settings</code> conserva preferencias; <code>xtasis_secret</code> se consulta para el modo oscuro del juego.</p>
+  <div class="folio"><span>Xtasis · Estado</span><span>08</span></div>
+</section>
+
+<section class="page" id="modos">
+  <p class="kicker">Mecánicas complementarias</p><h2>Minijuegos y comodines</h2>
+  <p class="lead">Las fichas del catálogo describen la acción. Los efectos se resuelven en el motor y en cada modalidad cuando corresponda.</p>
+  <table>
+    <thead><tr><th>Grupo</th><th>Implementación</th></tr></thead>
+    <tbody>
+      <tr><td>Quién es más probable, Yo nunca y Papa caliente</td><td><code>engine/party.js</code> procesa el estado de sala. <code>components/modes/PartyModes.jsx</code> presenta las variantes en línea.</td></tr>
+      <tr><td>Reflejos, Botella, Paranoia, Silla caliente, Subasta e Impostor</td><td><code>engine/special-modes.js</code> gestiona fases en línea y <code>components/modes/SpecialModes.jsx</code> presenta los controles.</td></tr>
+      <tr><td>Calor, clímax, vínculos, caos y agua</td><td>Los módulos de motor preparan los parches. <code>GameEvents.jsx</code> y <code>Overlays.jsx</code> muestran los avisos.</td></tr>
+      <tr><td>Comodines y cartas doradas</td><td><code>content/abilities.js</code> reúne 35 comodines. <code>server/apply-ability.js</code> aplica efectos de sala. <code>LocalGame.js</code> contiene los efectos propios de la mesa local.</td></tr>
+    </tbody>
+  </table>
+  <h3>Ficha de comodín</h3>
+  <p>Usa un <code>id</code> estable, un <code>name</code>, una <code>description</code>, el símbolo, <code>effect</code>, <code>requiresTarget</code> y, cuando aplique, <code>toastTemplate</code>. Las plantillas admiten <code>{user}</code> y <code>{target}</code>.</p>
+  <ol>
+    <li>Agrega la ficha a <code>content/abilities.js</code> en el grupo del efecto correspondiente.</li>
+    <li>Si el efecto ya existe, comprueba selección de destinatario y consistencia del texto.</li>
+    <li>Para un efecto nuevo, añade su resolución en la modalidad aplicable y verifica qué campos del estado cambian.</li>
+  </ol>
+  <h3>Premios y estadísticas</h3>
+  <p>Al inicio se asignan tres comodines. Una racha de tres retos superados puede entregar otro. <code>engine/rewards.js</code> administra racha e inventario. <code>Recap</code> usa estadísticas y premios para generar una tarjeta PNG mediante Canvas.</p>
+  <p>El menú local y el de sala ofrecen variantes distintas. Al mantener una mecánica, abre ambos menús para comprobar su disponibilidad y comportamiento en cada modalidad.</p>
+  <div class="folio"><span>Xtasis · Mecánicas</span><span>09</span></div>
+</section>
+
+<section class="page" id="pruebas">
+  <p class="kicker">Operación</p><h2>Pruebas y entrega</h2>
+  <p class="lead">Comprueba escritorio, móvil y la sincronización en dos navegadores antes de publicar.</p>
+  <pre>npm run lint -- src scripts
+npm run build
+npm run start</pre>
+  <p>Los recorridos de navegador son scripts independientes. Requieren Chrome, Playwright disponible en la ruta de módulos y el sitio local activo en el puerto 3000. Los scripts admiten como primer argumento la ruta al paquete de Playwright.</p>
+  <pre>node scripts/verify-night.cjs
+node scripts/verify-desktop.cjs</pre>
+  <table>
+    <thead><tr><th>Prueba</th><th>Resultado esperado</th></tr></thead>
+    <tbody>
+      <tr><td>Invitación</td><td>El anfitrión crea y comparte el código. Se reconoce en otra sesión, se registran dos jugadores y ambos ven el turno.</td></tr>
+      <tr><td>Racha</td><td>Verdad, verdad, reto reinicia la cuenta. Tres verdades consecutivas abren un solo modal por pantalla. La selección se sincroniza.</td></tr>
+      <tr><td>Dimensiones</td><td>A 320 px la partida entra sin desplazamiento horizontal. En escritorio se conservan columnas y atajos.</td></tr>
+      <tr><td>Interacción</td><td>Ajustes se cierra con teclado y botón visible. Los paneles largos desplazan su contenido. Revelado de cartas legible con movimiento reducido.</td></tr>
+    </tbody>
+  </table>
+  <h3>Arranque de producción</h3>
+  <p><code>npm run build</code> genera la versión optimizada y <code>npm run start</code> arranca Node. El repositorio incluye un <code>render.yaml</code> con una instancia y ruta de salud <code>/</code>. Si despliegas detrás de un proxy, verifica que transmita SSE sin retener eventos.</p>
+  <div class="note"><p><b>Una instancia para el diseño actual.</b> Con varias instancias, cada proceso tiene otro registro de salas. Una ampliación requiere estado compartido, difusión de eventos y una estrategia de caducidad antes de subir el número de réplicas.</p></div>
+  <div class="folio"><span>Xtasis · Pruebas</span><span>10</span></div>
+</section>
+
+<section class="page" id="diagnostico">
+  <p class="kicker">Resolución de incidencias</p><h2>Diagnóstico y acceso</h2>
+  <p class="lead">Empieza por el síntoma visible y confirma el estado en la ruta de sala.</p>
+  <table>
+    <thead><tr><th>Síntoma</th><th>Comprobación</th></tr></thead>
+    <tbody>
+      <tr><td>El código de invitación falla</td><td>Comprueba código de cuatro caracteres y origen. Consulta <code>GET /api/game/{id}</code> en el mismo servidor. Tras reinicio o caducidad crea una sala nueva.</td></tr>
+      <tr><td>Dos navegadores ven turnos distintos</td><td>Confirma que ambos consultan el mismo código y proceso. Revisa que <code>/stream</code> emita eventos y que funcione el sondeo de respaldo.</td></tr>
+      <tr><td>El reto obligatorio tarda</td><td>Revisa giro de ruleta, carta activa, fase de votación, otros modos y paneles. En sala, verifica que el participante activo siga conectado.</td></tr>
+      <tr><td>La voz o vibración no responden</td><td>Comprueba el ajuste local y disponibilidad de las API del navegador y del dispositivo. Toca un control para habilitar audio si el navegador lo exige.</td></tr>
+      <tr><td>Una carta no respeta su nivel</td><td>Comprueba si se agotaron las cartas nuevas del nivel. El sorteo puede recurrir a otro nivel durante la recuperación de cartas disponibles.</td></tr>
+    </tbody>
+  </table>
+  <figure><img src="figures/ajustes.webp" alt="Panel de ajustes de Xtasis con controles de sonido, vibración y narrador"><figcaption>Ajustes de la mesa en escritorio. La preferencia se guarda por dispositivo.</figcaption></figure>
+  <h3>Privacidad operativa</h3>
+  <p>El acceso habitual se comparte por enlace o código. La API entrega estados completos y la identidad de juego se guarda en el navegador. El código actúa como invitación. Para una política de acceso autenticado hacen falta controles de servidor y vistas de datos por participante.</p>
+  <div class="folio"><span>Xtasis · Diagnóstico</span><span>11</span></div>
+</section>
+
+<section class="page" id="mantenimiento">
+  <p class="kicker">Guía del repositorio</p><h2>Mantenimiento cotidiano</h2>
+  <p class="lead">Mantén separados el material editable, las reglas, la presentación y el transporte.</p>
+  <table>
+    <thead><tr><th>Tarea</th><th>Primer punto de entrada</th></tr></thead>
+    <tbody>
+      <tr><td>Editar texto de la baraja</td><td><code>content/deck.js</code> y <code>AÑADIR_CONTENIDO.md</code>.</td></tr>
+      <tr><td>Agregar texto de un modo</td><td><code>content/modes.js</code> o <code>content/special-modes.js</code> según la mecánica.</td></tr>
+      <tr><td>Ajustar la racha o turnos</td><td><code>engine/rules.js</code>, <code>engine/special-modes.js</code> y las pantallas que mantienen su estado.</td></tr>
+      <tr><td>Modificar un panel</td><td><code>features/game/components/panels/</code> o el componente compartido <code>shared/ui/Drawer.jsx</code>.</td></tr>
+      <tr><td>Tocar portada o paleta</td><td><code>src/app/page.js</code>, <code>night.css</code> y <code>desktop.css</code>. Los recursos están en <code>public/images/</code>.</td></tr>
+      <tr><td>Solucionar reconexión</td><td><code>features/game/client/useGameStream.js</code>, handler de <code>stream</code> y almacén de sala.</td></tr>
+      <tr><td>Actualizar el manual</td><td><code>doc/manual/index.html</code>. Conserva las medidas A4, reemplaza las capturas con estados reproducibles y vuelve a imprimir con fondos.</td></tr>
+    </tbody>
+  </table>
+  <h3>Convención JSDoc</h3>
+  <p>Las funciones con nombre, incluidas las internas, usan una primera línea con nombre y propósito, un <code>@param</code> por argumento y un <code>@returns</code> con tipo y resultado. Las propiedades desestructuradas pueden indicarse como <code>props.card</code>. Los callbacks anónimos breves se leen en el contexto de su función principal.</p>
+  <pre>/**
+ * nextTruthStreak — Actualiza la racha tras una carta.
+ * @param {number} count Verdades consecutivas previas.
+ * @param {string} cardType Tipo de la carta extraída.
+ * @returns {number} Cuenta siguiente, o cero al romperse.
+ */</pre>
+  <p><b>Al revisar cambios.</b> Conserva IDs, verifica ambas modalidades y prueba los estados de cancelación y reconexión que toque el cambio.</p>
+  <div class="folio"><span>Xtasis · Mantenimiento</span><span>12</span></div>
+</section>
+</main>
+</body>
+</html>

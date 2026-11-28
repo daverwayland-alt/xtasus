@@ -1,21 +1,26 @@
 import { NextResponse } from 'next/server';
-import { getGame, updateGame, joinGame } from '@/lib/store';
-import { getRandomTools, drawTool, buildToastText, TOOLS_AT_START, DARE_STREAK_GOAL } from '@/data/tools';
-import { awardDareStreak, resetDareStreak } from '@/lib/rewards';
-import { getRandomCard } from '@/data/cards';
-import { loseLife, gainLife, getAlivePlayers, getWinnerId, isAlive } from '@/lib/lives';
-import { VOTE_DURATION_MS, MAX_LIVES, RETURN_DECISION_MS } from '@/lib/gameConstants';
-import { handleParty, injectEvents, assignMissions, bump, addHeat } from '@/lib/party';
+import { getGame, updateGame, joinGame, isContentOwner } from '@/features/game/server/room-store';
+import { normalizeContent } from '@/features/game/content/configuration';
+import { getRandomTools, drawTool, buildToastText } from '@/features/game/engine/abilities';
+import { TOOLS_AT_START, DARE_STREAK_GOAL } from '@/features/game/content/abilities';
+import { awardDareStreak, resetDareStreak } from '@/features/game/engine/rewards';
+import { loseLife, getAlivePlayers, getWinnerId } from '@/features/game/engine/lives';
+import { VOTE_DURATION_MS, MAX_LIVES, RETURN_DECISION_MS } from '@/features/game/engine/rules';
+import { handleParty, injectEvents, assignMissions, bump, addHeat } from '@/features/game/engine/party';
 import {
-  handleExtras, applyExtraTool, trackQuestions, makePunishment, injectExtraEvents, resolveTwistOnVote, happyActive,
-} from '@/lib/extras';
-import { QUESTIONS_FOR_FORCED_DARE } from '@/data/extras';
-import { BOMB_CATEGORIES, CHAOS_EVENTS } from '@/data/party';
+  handleExtras, trackQuestions, makePunishment, injectExtraEvents, resolveTwistOnVote, happyActive,
+} from '@/features/game/engine/special-modes';
+import { QUESTIONS_FOR_FORCED_DARE } from '@/features/game/content/special-modes';
+import { applyToolEffects } from '@/features/game/server/apply-ability';
 
-const pickOne = arr => arr[Math.floor(Math.random() * arr.length)];
-const toolHelpers = { bombCategory: () => pickOne(BOMB_CATEGORIES), chaosEvent: () => pickOne(CHAOS_EVENTS) };
-
-export async function GET(req, { params }) {
+/**
+ * GET — Lee una sala existente o abre su canal de eventos según la ruta solicitada.
+ * @param {Request} _req Solicitud HTTP requerida por la firma de Next.js.
+ * @param {object} context Contexto del segmento de Next.js.
+ * @param {Promise<{id: string}>} context.params Parámetros asíncronos del segmento de Next.js.
+ * @returns {Promise<Response>} Estado en JSON, flujo SSE o respuesta de error.
+ */
+export async function GET(_req, { params }) {
   const { id } = await params;
   const gameId = id.toUpperCase();
   const game = getGame(gameId);
@@ -23,142 +28,24 @@ export async function GET(req, { params }) {
   return NextResponse.json(game);
 }
 
+/**
+ * playerName — Resuelve el nombre visible de un participante del estado de sala.
+ * @param {object} game Instantánea de la sala.
+ * @param {string} id Identificador del registro consultado.
+ * @returns {string} Nombre registrado o «Alguien».
+ */
 function playerName(game, id) {
   return game.players.find(p => p.id === id)?.name || 'Alguien';
 }
 
-function applyToolEffects(game, tool, pid, targetId, updates) {
-  const lives = { ...(updates.playerLives || game.playerLives || {}) };
-  const effects = { ...(updates.playerEffects || game.playerEffects || {}) };
-  const currentTools = updates.playerTools || JSON.parse(JSON.stringify(game.playerTools || {}));
-
-  switch (tool.effect) {
-    case 'gain_life':
-      updates.playerLives = gainLife(lives, pid, 1);
-      break;
-    case 'heal_life':
-      if (targetId) updates.playerLives = gainLife(lives, targetId, 1);
-      break;
-    case 'curse_life':
-      if (targetId) updates.playerLives = loseLife(lives, targetId, 1);
-      break;
-    case 'free_pass':
-      effects[pid] = { ...(effects[pid] || {}), freePass: true };
-      updates.playerEffects = effects;
-      break;
-    case 'nullify_dare':
-      if (targetId && game.currentTurnPlayerId === targetId) {
-        updates.currentCard = null;
-      }
-      break;
-    case 'redirect_dare':
-      if (targetId && game.currentCard) {
-        updates.currentTurnPlayerId = targetId;
-      }
-      break;
-    case 'mirror_dare':
-      effects[pid] = { ...(effects[pid] || {}), mirrorActive: true };
-      updates.playerEffects = effects;
-      break;
-    case 'steal_tool':
-      if (targetId) {
-        const targetList = currentTools[targetId] || [];
-        if (targetList.length > 0) {
-          const idx = Math.floor(Math.random() * targetList.length);
-          const stolen = targetList[idx];
-          currentTools[targetId] = targetList.filter(t => t.id !== stolen.id);
-          currentTools[pid] = [...(currentTools[pid] || []), stolen];
-        }
-        updates.playerTools = currentTools;
-      }
-      break;
-    case 'double_penalty':
-      if (targetId) {
-        effects[targetId] = { ...(effects[targetId] || {}), doublePenalty: true };
-        updates.playerEffects = effects;
-      }
-      break;
-    case 'amnesia':
-      updates.playedCards = [];
-      break;
-    case 'swap_turn':
-      if (targetId) {
-        updates.currentTurnPlayerId = targetId;
-        updates.currentCard = null;
-      }
-      break;
-    case 'revive':
-      if (targetId && (lives[targetId] ?? 0) <= 0) {
-        updates.playerLives = { ...lives, [targetId]: MAX_LIVES };
-        updates.eliminatedOrder = (updates.eliminatedOrder || game.eliminatedOrder || []).filter(id => id !== targetId);
-        effects[targetId] = {};
-        updates.playerEffects = effects;
-      }
-      break;
-    case 'gift_tool':
-      if (targetId) {
-        const extra = [drawTool()];
-        currentTools[targetId] = [...(currentTools[targetId] || []), ...extra];
-        updates.playerTools = currentTools;
-      }
-      break;
-    case 'force_duel': {
-      if (!targetId) break;
-      const level = game.currentLevel;
-      const names = game.players.map(p => p.name);
-      const card = getRandomCard(level, 'dare', names, playerName(game, pid), game.playedCards || []);
-      updates.duelState = {
-        player1Id: pid,
-        player2Id: targetId,
-        card,
-        votes: {},
-        phase: 'active',
-        startedAt: Date.now(),
-      };
-      updates.currentCard = null;
-      break;
-    }
-    case 'turbo':
-      if (targetId) {
-        effects[targetId] = { ...(effects[targetId] || {}), turbo: true };
-        updates.playerEffects = effects;
-      }
-      break;
-    case 'force_truth':
-      if (targetId) {
-        effects[targetId] = { ...(effects[targetId] || {}), forceTruthLevel: 3 };
-        updates.playerEffects = effects;
-      }
-      break;
-    case 'silence':
-      if (targetId) {
-        effects[targetId] = { ...(effects[targetId] || {}), silence: true };
-        updates.playerEffects = effects;
-      }
-      break;
-    case 'life_shield':
-      effects[pid] = { ...(effects[pid] || {}), immuneTurns: 2 };
-      updates.playerEffects = effects;
-      break;
-    case 'choose_card':
-      if (targetId) {
-        updates.pendingCardType = { chooserId: pid, targetId, type: null };
-      }
-      break;
-    case 'alliance':
-      if (targetId) {
-        effects[pid] = { ...(effects[pid] || {}), allianceWith: targetId };
-        effects[targetId] = { ...(effects[targetId] || {}), allianceWith: pid };
-        updates.playerEffects = effects;
-      }
-      break;
-    default:
-      return applyExtraTool(game, tool, pid, targetId, updates, toolHelpers);
-  }
-
-  return updates;
-}
-
+/**
+ * checkElimination — Evalúa la caída de un participante y prepara su regreso o eliminación.
+ * @param {object} game Instantánea de la sala.
+ * @param {Object<string, number>} lives Mapa de vidas por participante.
+ * @param {string} playerId Identificador del participante.
+ * @param {object} updates Parche de estado acumulado para la sala.
+ * @returns {object} Actualizaciones de sala. En modo local el resultado es booleano.
+ */
 function checkElimination(game, lives, playerId, updates) {
   if ((lives[playerId] ?? 0) > 0) return updates;
 
@@ -181,12 +68,33 @@ function checkElimination(game, lives, playerId, updates) {
   return updates;
 }
 
+/**
+ * POST — Recibe la solicitud HTTP y crea una sala o procesa una acción del juego según la ruta.
+ * @param {import('next/server').NextRequest} req Solicitud HTTP entrante.
+ * @param {object} context Contexto del segmento de Next.js.
+ * @param {Promise<{id: string}>} context.params Parámetros asíncronos del segmento de Next.js.
+ * @returns {Promise<Response>} Respuesta HTTP con el estado, jugador o error de la operación.
+ */
 export async function POST(req, { params }) {
   const { id } = await params;
   const gameId = id.toUpperCase();
   const body = await req.json();
   const game = getGame(gameId);
   if (!game) return NextResponse.json({ error: 'Juego no encontrado' }, { status: 404 });
+
+  if (body.action === 'configureContent') {
+    const token = req.cookies.get('xtasis_room_owner')?.value;
+    if (!isContentOwner(gameId, token) || !game.players.some(p => p.isHost && p.id === body.playerId)) {
+      return NextResponse.json({ error: 'Solo el anfitrión puede editar el contenido.' }, { status: 403 });
+    }
+    const revision = game.contentRevision ?? 0;
+    if (body.revision !== revision) {
+      return NextResponse.json({ error: 'El contenido cambió. Vuelve a abrir el editor para cargar la última versión.' }, { status: 409 });
+    }
+    const { config, error } = normalizeContent(body.config);
+    if (error) return NextResponse.json({ error }, { status: 400 });
+    return NextResponse.json(updateGame(gameId, { contentConfig: config, contentRevision: revision + 1 }));
+  }
 
   if (body.action === 'join') {
     const result = joinGame(gameId, body.player);
@@ -207,7 +115,7 @@ export async function POST(req, { params }) {
     return NextResponse.json(hasUpdates ? updateGame(gameId, party.updates) : game);
   }
 
-  const extra = handleExtras(game, body, { checkElimination });
+  const extra = handleExtras(game, body);
   if (extra) {
     if (extra.error) return NextResponse.json({ error: extra.error }, { status: 400 });
     const hasUpdates = Object.keys(extra.updates || {}).length > 0;
@@ -216,15 +124,18 @@ export async function POST(req, { params }) {
 
   if (body.action === 'update') {
     let updates = { ...body.updates };
+    if (Object.hasOwn(updates, 'contentConfig') || Object.hasOwn(updates, 'contentRevision')) {
+      return NextResponse.json({ error: 'Usa el editor de contenido de Ajustes.' }, { status: 400 });
+    }
     updates = trackQuestions(game, updates, QUESTIONS_FOR_FORCED_DARE);
     /* Con reto obligatorio pendiente no se puede robar verdad/reto a mano. */
     const pendingForced = game.forcedDarePending || game.playerEffects?.[game.currentTurnPlayerId]?.forcedDare || game.twistChoice;
-    if (updates.currentCard && !game.currentCard && pendingForced && updates.currentCard.type !== 'golden') {
+    if (updates.currentCard && !game.currentCard && pendingForced) {
       return NextResponse.json({ error: 'Te toca reto obligatorio' }, { status: 400 });
     }
     /* Al arrancar la partida: misiones secretas para todos */
     if (updates.status === 'playing' && game.status === 'lobby') {
-      updates.missions = assignMissions(game.players);
+      updates.missions = assignMissions(game.players, game.contentConfig);
     }
     const updated = updateGame(gameId, updates);
     return NextResponse.json(updated);
@@ -233,7 +144,7 @@ export async function POST(req, { params }) {
   if (body.action === 'initTools') {
     if (Object.keys(game.playerTools || {}).length === 0 && game.players.length > 0) {
       const playerTools = {};
-      game.players.forEach(p => { playerTools[p.id] = getRandomTools(TOOLS_AT_START); });
+      game.players.forEach(p => { playerTools[p.id] = getRandomTools(TOOLS_AT_START, game.contentConfig); });
       return NextResponse.json(updateGame(gameId, { playerTools }));
     }
     return NextResponse.json(game);
@@ -340,13 +251,7 @@ export async function POST(req, { params }) {
     if (!winner && !updates.revanchaState && aliveAfter.length > 0) {
       const pool = aliveAfter.filter(p => p.id !== game.currentTurnPlayerId);
       const next = (pool.length > 0 ? pool : aliveAfter)[Math.floor(Math.random() * (pool.length > 0 ? pool.length : aliveAfter.length))];
-      const truthData = game.playerTruthData || {};
-      const nextTruth = truthData[next.id] || { streak: 0, lockedTurns: 0 };
       updates.currentTurnPlayerId = next.id;
-      updates.playerTruthData = {
-        ...truthData,
-        [next.id]: { ...nextTruth, lockedTurns: Math.max(0, nextTruth.lockedTurns - 1) },
-      };
     }
 
     return NextResponse.json(updateGame(gameId, updates));
@@ -377,7 +282,7 @@ export async function POST(req, { params }) {
       updates.playerDareStreak = resetDareStreak(game.playerDareStreak || {}, vs.targetId);
       updates = checkElimination(game, lives, vs.targetId, updates);
     } else if (game.currentCard?.type === 'dare') {
-      const won = awardDareStreak(game.playerDareStreak || {}, game.playerTools || {}, vs.targetId);
+      const won = awardDareStreak(game.playerDareStreak || {}, game.playerTools || {}, vs.targetId, game.contentConfig);
       updates.playerDareStreak = won.streaks;
       if (won.reward) {
         updates.playerTools = won.tools;
@@ -396,7 +301,7 @@ export async function POST(req, { params }) {
     /* Hora feliz: cada reto cumplido regala un cóctel. */
     if (passed && game.currentCard?.type === 'dare' && happyActive(game)) {
       const tools = { ...(updates.playerTools ?? game.playerTools ?? {}) };
-      const gift = drawTool();
+      const gift = drawTool(game.contentConfig);
       tools[vs.targetId] = [...(tools[vs.targetId] || []), gift];
       updates.playerTools = tools;
       updates.lastToolEffect = {
@@ -426,6 +331,7 @@ export async function POST(req, { params }) {
 
     if (twist.keepTurn && !updates.revanchaState) {
       updates.currentCard = twist.nextCard;
+      updates.questionCount = 0;
       updates.playedCards = [...(game.playedCards || []), twist.nextCard.id];
       return NextResponse.json(updateGame(gameId, updates));
     }
@@ -433,13 +339,7 @@ export async function POST(req, { params }) {
     if (!updates.duelState && !updates.revanchaState) {
       const pool = aliveAfter.filter(p => p.id !== game.currentTurnPlayerId);
       const next = (pool.length > 0 ? pool : aliveAfter)[Math.floor(Math.random() * (pool.length > 0 ? pool.length : aliveAfter.length))];
-      const truthData = game.playerTruthData || {};
-      const nextTruth = truthData[next.id] || { streak: 0, lockedTurns: 0 };
       updates.currentTurnPlayerId = next.id;
-      updates.playerTruthData = {
-        ...truthData,
-        [next.id]: { ...nextTruth, lockedTurns: Math.max(0, nextTruth.lockedTurns - 1) },
-      };
     }
 
     return NextResponse.json(updateGame(gameId, updates));
@@ -512,11 +412,8 @@ export async function POST(req, { params }) {
       const list = pool.length ? pool : alive;
       const next = list[Math.floor(Math.random() * list.length)];
       if (next) {
-        const truthData = game.playerTruthData || {};
-        const nextTruth = truthData[next.id] || { streak: 0, lockedTurns: 0 };
         updates.currentTurnPlayerId = next.id;
         updates.currentCard = null;
-        updates.playerTruthData = { ...truthData, [next.id]: { ...nextTruth, lockedTurns: Math.max(0, nextTruth.lockedTurns - 1) } };
       }
     }
 
@@ -530,16 +427,10 @@ export async function POST(req, { params }) {
     const pool = alive.filter(p => p.id !== game.currentTurnPlayerId);
     const next = (pool.length > 0 ? pool : alive)[Math.floor(Math.random() * (pool.length > 0 ? pool.length : alive.length))];
 
-    const truthData = game.playerTruthData || {};
-    const nextTruth = truthData[next.id] || { streak: 0, lockedTurns: 0 };
 
     return NextResponse.json(updateGame(gameId, {
       currentTurnPlayerId: next.id,
       currentCard: null,
-      playerTruthData: {
-        ...truthData,
-        [next.id]: { ...nextTruth, lockedTurns: Math.max(0, nextTruth.lockedTurns - 1) },
-      },
     }));
   }
 

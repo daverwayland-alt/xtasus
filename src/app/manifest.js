@@ -1,8 +1,14 @@
+/**
+ * manifest — Declara metadatos, iconos y modo de instalación de Xtasis.
+ *
+ * Sin parámetros.
+ * @returns {object} Metadatos del manifiesto web de Xtasis.
+ */
 export default function manifest() {
   return {
-    name: 'Xtasis — Drink Night',
+    name: 'Xtasis · Verdad o reto',
     short_name: 'Xtasis',
-    description: 'El juego de fiesta que lo cambia todo.',
+    description: 'Juego privado de verdad o reto para mayores de 18 años.',
     start_url: '/',
     display: 'standalone',
     orientation: 'portrait',

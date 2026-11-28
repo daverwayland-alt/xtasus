@@ -1,4 +1,6 @@
-# Xtasis · Night Mode
+# Xtasis · Night Mode (archivo histórico)
+
+Esta propuesta fue reemplazada por la entrada privada de Xtasis. El Lounge se retiró y sus enlaces anteriores llevan al inicio.
 
 Dirección vigente: juvenil, nocturna y sensual. Negro carbón, gris grafito, rojo, carmesí y rosa. Outfit para títulos y Jost para lectura. Se sustituyeron los títulos serif, el dorado, los arcos y el terciopelo de la primera propuesta.
 
@@ -91,7 +93,7 @@ La prueba de navegador usa Playwright del entorno de QA. Admite una instalación
 
 ## Recursos gráficos
 
-`public/images/night-flash.webp` es el recurso vigente, generado con la herramienta integrada de imagegen y optimizado a WebP, 1100 × 1467, aproximadamente 223 KiB. Prompt: fotografía editorial nocturna contemporánea con flash, bola disco cromada, cócteles cereza, adultos desenfocados al fondo y luz carmesí/rosa; sin texto, oro, terciopelo ni arcos. La imagen de la primera propuesta se conserva como recurso alternativo sin referencias desde la app.
+`doc/archive/night-flash.webp` fue el recurso de esa etapa, generado con la herramienta integrada de imagegen y optimizado a WebP, 1100 × 1467, aproximadamente 223 KiB. Prompt: fotografía editorial nocturna contemporánea con flash, bola disco cromada, cócteles cereza, adultos desenfocados al fondo y luz carmesí/rosa; sin texto, oro, terciopelo ni arcos. El recurso de la primera propuesta está en `doc/archive/night-editorial.webp`.
 
 ## Corrección de las consolas
 

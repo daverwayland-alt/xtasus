@@ -1,23 +1,30 @@
+import { randomUUID } from 'node:crypto';
+import { normalizeContent } from '@/features/game/content/configuration';
 import { NextResponse } from 'next/server';
-import { createGame } from '@/lib/store';
+import { createGame } from '@/features/game/server/room-store';
 
 /**
- * --------------------------------- CONTROL -----------------------------------
- * crea un juego y devuelve un JSON respuesta con los datos del juego o un
- * mensaje de error.
+ * POST — Crea una sala nueva y devuelve su código de invitación.
  *
- * @param req: Esta función parece maneja un Solicitud POST para crear un nuevo
- * juego.
- *
- * @returns Una respuesta JSON que contiene el objeto de juego recién creado con
- * un código de estado de 201 si el La creación del juego es exitosa.
- * ------------------------------------------------------------------------------*/
-
+ * @param {import('next/server').NextRequest} req Solicitud con el catálogo inicial opcional.
+ * @returns {Promise<Response>} Estado inicial con HTTP 201 o detalle del fallo con HTTP 500.
+ */
 export async function POST(req) {
   try {
-    const game = createGame();
-    return NextResponse.json(game, { status: 201 });
-  } catch (error) {
+    const body = await req.json().catch(() => ({}));
+    const { config, error } = normalizeContent(body?.contentConfig);
+    if (error) return NextResponse.json({ error }, { status: 400 });
+    const token = randomUUID();
+    const game = createGame(config, token);
+    const response = NextResponse.json(game, { status: 201 });
+    response.cookies.set('xtasis_room_owner', token, {
+      httpOnly: true,
+      secure: req.nextUrl.protocol === 'https:',
+      sameSite: 'strict',
+      path: '/api/game/' + game.id,
+    });
+    return response;
+  } catch {
     return NextResponse.json({ error: 'Failed to create game' }, { status: 500 });
   }
 }

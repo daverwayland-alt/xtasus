@@ -1,0 +1,112 @@
+.actions {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 22px auto 0;
+  width: min(100%, 520px);
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+button.choice,
+button.random {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+button.choice {
+  justify-content: flex-start;
+  gap: clamp(8px, 2vw, 14px);
+  min-height: 61px;
+  padding: 10px clamp(10px, 2vw, 18px);
+  border: 1px solid #9e71835c;
+  border-radius: 11px;
+  background: #271e28;
+  color: #f8e7e9;
+  font: 600 clamp(1.39rem, 3.7vw, 1.85rem)/1 var(--font-card), Georgia, serif;
+  box-shadow: inset 0 1px 0 #ffe8f010;
+}
+
+button.choice[data-kind='dare'] {
+  border-color: #d78c9d70;
+  background: #432332;
+}
+
+.symbol {
+  flex: none;
+  color: #e0a4b7;
+}
+
+.arrow {
+  flex: none;
+  margin-inline-start: auto;
+  color: #cc9cab;
+}
+
+button.random {
+  min-height: 44px;
+  padding: 6px 14px;
+  border-color: transparent;
+  background: transparent;
+  color: #e4bcc8;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+button.choice::after,
+button.random::after {
+  content: none;
+}
+
+button.choice:hover:not(:disabled),
+button.random:hover:not(:disabled),
+button.choice:active:not(:disabled),
+button.random:active:not(:disabled) {
+  filter: none;
+  transform: none;
+  box-shadow: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.choice:hover:not(:disabled) {
+    border-color: #e6a3b7;
+    background: #332736;
+  }
+
+  button.choice[data-kind='dare']:hover:not(:disabled) {
+    background: #583044;
+  }
+
+  button.random:hover:not(:disabled) {
+    color: #fff0f2;
+    background: #f4b8cb12;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button.choice,
+  button.random {
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  }
+
+  .arrow {
+    transition: transform 160ms var(--ease-out);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .choice:hover:not(:disabled) .arrow {
+    transform: translate(2px, -2px);
+  }
+}
+
+@media (max-width: 359px) {
+  .arrow {
+    display: none;
+  }
+}
