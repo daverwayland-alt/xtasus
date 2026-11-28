@@ -73,7 +73,7 @@ export function CardStage({ card, lives = 3, level = 1 }) {
         <div className="playcard-inner">
           <div className="flex items-center justify-between mb-5 relative z-[1]">
             <span className={`sticker ${kind.sticker}`}>{kind.label}</span>
-            <Pips lives={lives} />
+            {lives !== null && <Pips lives={lives} />}
           </div>
 
           <div className="flex-1 flex items-center justify-center relative z-[1]">

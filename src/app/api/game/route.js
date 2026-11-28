@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { normalizeContent } from '@/features/game/content/configuration';
 import { NextResponse } from 'next/server';
 import { createGame } from '@/features/game/server/room-store';
+import { initialBasta } from '@/features/basta/server';
 
 /**
  * POST — Crea una sala nueva y devuelve su código de invitación.
@@ -15,7 +16,7 @@ export async function POST(req) {
     const { config, error } = normalizeContent(body?.contentConfig);
     if (error) return NextResponse.json({ error }, { status: 400 });
     const token = randomUUID();
-    const game = createGame(config, token);
+    const game = createGame(config, token, body?.mode === 'basta' ? initialBasta() : undefined);
     const response = NextResponse.json(game, { status: 201 });
     response.cookies.set('xtasis_room_owner', token, {
       httpOnly: true,

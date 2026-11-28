@@ -23,7 +23,11 @@ export function useGameStream(gameId, { onGone } = {}) {
    * @returns {void} Sin valor de retorno.
    */
   const apply = useCallback(data => {
-    setGame(prev => (JSON.stringify(prev) === JSON.stringify(data) ? prev : data));
+    setGame(prev => {
+      if (prev?.basta && data.basta && prev.id === data.id &&
+        (prev.basta.revision > data.basta.revision || prev.contentRevision > data.contentRevision)) return prev;
+      return JSON.stringify(prev) === JSON.stringify(data) ? prev : data;
+    });
   }, []);
 
   useEffect(() => {

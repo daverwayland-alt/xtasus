@@ -1,4 +1,5 @@
-import { getGame, subscribe } from '@/features/game/server/room-store';
+import { getGame, subscribe, updateGame } from '@/features/game/server/room-store';
+import { publicGame, syncBasta } from '@/features/basta/server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -39,7 +40,7 @@ export async function GET(req, { params }) {
        * @param {object} game Estado completo que se envía al cliente SSE.
        * @returns {void} Sin valor de retorno.
        */
-      const send = game => controller.enqueue(encoder.encode(`data: ${JSON.stringify(game)}\n\n`));
+      const send = game => controller.enqueue(encoder.encode(`data: ${JSON.stringify(publicGame(game))}\n\n`));
       /**
        * cleanup — Detiene el latido, cancela la suscripción y cierra la transmisión.
        *
@@ -54,7 +55,7 @@ export async function GET(req, { params }) {
         } catch {}
       };
 
-      send(getGame(gameId));
+      send(syncBasta(gameId, getGame, updateGame));
       unsubscribe = subscribe(gameId, send);
       heartbeat = setInterval(() => {
         try {

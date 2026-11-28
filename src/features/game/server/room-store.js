@@ -7,6 +7,7 @@ const g = globalThis;
 if (!g.xtasisGames) g.xtasisGames = {};
 if (!g.xtasisSubs) g.xtasisSubs = {};
 const contentOwners = g.xtasisContentOwners ??= new Map();
+const bastaMembers = g.xtasisBastaMembers ??= new Map();
 
 /* ── Pub/Sub para SSE ── */
 /**
@@ -65,6 +66,7 @@ function sweep() {
     if ((g.xtasisGames[id].updatedAt ?? 0) < cutoff) {
       delete g.xtasisGames[id];
       contentOwners.delete(id);
+      bastaMembers.delete(id);
     }
   }
 }
@@ -76,7 +78,7 @@ function sweep() {
  * @param {string} ownerToken Credencial privada del navegador que creó la sala.
  * @returns {object} Estado inicial de la sala registrada.
  */
-export const createGame = (contentConfig = {}, ownerToken) => {
+export const createGame = (contentConfig = {}, ownerToken, basta) => {
   sweep();
   let id = newId();
   while (g.xtasisGames[id]) id = newId();
@@ -84,6 +86,7 @@ export const createGame = (contentConfig = {}, ownerToken) => {
   const state = {
     id,
     status: 'lobby',
+    ...(basta ? { basta } : {}),
     contentConfig,
     contentRevision: 0,
     players: [],
@@ -163,6 +166,18 @@ export const createGame = (contentConfig = {}, ownerToken) => {
  */
 export const isContentOwner = (id, token) => Boolean(token && contentOwners.get(id) === token);
 
+export function registerBastaMember(roomId, playerId) {
+  const token = crypto.randomUUID();
+  if (!bastaMembers.has(roomId)) bastaMembers.set(roomId, new Map());
+  bastaMembers.get(roomId).set(token, playerId);
+  return token;
+}
+
+export function getBastaMember(game, token) {
+  const playerId = bastaMembers.get(game.id)?.get(token);
+  return game.players.find(player => player.id === playerId);
+}
+
 /**
  * getGame — Lee la sala asociada a un código de invitación.
  * @param {string} id Código de la sala.
@@ -194,6 +209,7 @@ export const joinGame = (gameId, player) => {
   if (!game) return null;
   if (game.status !== 'lobby') return { error: 'La partida ya empezó.' };
   if (game.players.length >= 8) return { error: 'La sala está llena (máx. 8).' };
+  if (typeof player?.name !== 'string' || !player.name.trim()) return { error: 'Escribe tu nombre.' };
 
   const existing = game.players.find(p => p.name.toLowerCase() === player.name.toLowerCase());
   if (existing) return { error: 'El nombre ya está en uso en esta sala.' };

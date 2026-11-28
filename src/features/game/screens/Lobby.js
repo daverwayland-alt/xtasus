@@ -22,6 +22,7 @@ import { PlayerSymbol } from '@/features/game/components/players/PlayerSymbol';
 import { symbolLabel } from '@/features/game/content/symbols';
 import confetti from 'canvas-confetti';
 import { AVATARS, CONFETTI } from '@/features/game/content/modes';
+import { BastaSettings } from '@/features/basta/ConfigEditor';
 
 
 /**
@@ -122,9 +123,12 @@ export default function LobbyClient({ gameId }) {
     if (!game || game.players.length < 2) return;
     setStarting(true);
     feel('pop', 'heavy');
-    const data = await act(gameId, { action: 'update', updates: { status: 'playing' } });
-    if (data) push(data);
-    else setStarting(false);
+    const data = await act(gameId, game.basta ? { action: 'bastaStart' } : { action: 'update', updates: { status: 'playing' } });
+    if (data && !data.error) push(data);
+    else {
+      toast.error(data?.error || 'No se pudo empezar la partida.');
+      setStarting(false);
+    }
   };
 
   /**
@@ -367,17 +371,21 @@ export default function LobbyClient({ gameId }) {
               </section>
 
               {/* Confesionario */}
-              <button className="tile tile-glow flex items-center gap-3" onClick={() => setConfOpen(true)}>
+              {game.basta && <section className="panel p-4">
+                <p className="eyebrow mb-2">¡Basta! · {game.basta.config.rounds} rondas · {game.basta.config.seconds} s</p>
+                {isHost && <BastaSettings game={game} push={push} />}
+              </section>}
+              {!game.basta && <button className="tile tile-glow flex items-center gap-3" onClick={() => setConfOpen(true)}>
                 <LuMessageSquareLock size={24} style={{ color: 'var(--pink)' }} />
                 <div className="flex-1">
                   <p className="tile-title">Confesionario anónimo</p>
                   <p className="tile-sub">Escribe verdades y retos que nadie sabrá de quién son</p>
                 </div>
                 <span className="chip chip-on">{anonCount}</span>
-              </button>
+              </button>}
 
               {/* Opciones host */}
-              {isHost && (
+              {isHost && !game.basta && (
                 <section className="flex flex-col gap-2">
                   <p className="eyebrow">Opciones del host</p>
                   <Switch icon="🌪️" label="Eventos de caos" hint="Un evento sorpresa cada 7 turnos" checked={opts.chaos !== false} onChange={v => setOption('chaos', v)} />
@@ -388,7 +396,7 @@ export default function LobbyClient({ gameId }) {
               {/* Start */}
               {isHost ? (
                 <Btn variant="acid" size="xl" full onClick={handleStart} disabled={!canStart || starting}>
-                  {starting ? <Spinner size={22} /> : canStart ? <><LuPlay size={20} /> Comenzar la noche</> : 'Faltan jugadores (mín. 2)'}
+                  {starting ? <Spinner size={22} /> : canStart ? <><LuPlay size={20} /> {game.basta ? 'Comenzar ¡Basta!' : 'Comenzar la noche'}</> : 'Faltan jugadores (mín. 2)'}
                 </Btn>
               ) : (
                 <div className="panel p-4 text-center">

@@ -50,10 +50,10 @@ export default function Home() {
    * Sin parámetros.
    * @returns {Promise<void>} Se resuelve al terminar la operación.
    */
-  async function createRoom() {
+  async function createRoom(mode) {
     setBusy(true); setError('');
     try {
-      const response = await fetch('/api/game', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contentConfig: getSettings().contentConfig }) });
+      const response = await fetch('/api/game', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contentConfig: getSettings().contentConfig, mode }) });
       if (!response.ok) throw new Error();
       const game = await response.json();
       router.push(`/lobby/${game.id}?host=true`);
@@ -89,13 +89,14 @@ export default function Home() {
           <p className="private-label">Juego privado · +18</p>
           <h1 id="entry-title">Verdad <em>o reto</em></h1>
           <div className="private-actions">
-            <button type="button" className="night-button primary" disabled={busy} onClick={createRoom}>
+            <button type="button" className="night-button primary" disabled={busy} onClick={() => createRoom('cards')}>
               Crear sala {busy && sheet !== 'join' ? <Spinner /> : <LuArrowRight size={17} />}
             </button>
             <button type="button" className="night-button secondary" disabled={busy} onClick={() => { setError(''); setSheet('join'); }}>
               Tengo un código
             </button>
           </div>
+          <button type="button" className="understated-link" disabled={busy} onClick={() => createRoom('basta')}>Jugar ¡Basta! <LuArrowRight size={15} /></button>
           <Link className="understated-link" href="/offline">Jugar en esta pantalla <LuArrowRight size={15} /></Link>
           {error && sheet !== 'join' && <p className="night-error" role="alert">{error}</p>}
           {resume && <Link className="resume-link" href={`/${resume.status === 'playing' ? 'game' : 'lobby'}/${resume.gameId}`}>Volver a la sala {resume.gameId} <LuArrowRight size={15} /></Link>}

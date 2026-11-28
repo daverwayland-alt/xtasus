@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getGame, updateGame, joinGame, isContentOwner } from '@/features/game/server/room-store';
+import { getGame, updateGame, joinGame, isContentOwner, getBastaMember, registerBastaMember } from '@/features/game/server/room-store';
+import { commitBasta, handleBasta, publicGame, syncBasta } from '@/features/basta/server';
 import { normalizeContent } from '@/features/game/content/configuration';
 import { getRandomTools, drawTool, buildToastText } from '@/features/game/engine/abilities';
 import { TOOLS_AT_START, DARE_STREAK_GOAL } from '@/features/game/content/abilities';
@@ -23,9 +24,9 @@ import { applyToolEffects } from '@/features/game/server/apply-ability';
 export async function GET(_req, { params }) {
   const { id } = await params;
   const gameId = id.toUpperCase();
-  const game = getGame(gameId);
+  const game = syncBasta(gameId, getGame, updateGame);
   if (!game) return NextResponse.json({ error: 'Juego no encontrado' }, { status: 404 });
-  return NextResponse.json(game);
+  return NextResponse.json(publicGame(game));
 }
 
 /**
@@ -78,9 +79,35 @@ function checkElimination(game, lives, playerId, updates) {
 export async function POST(req, { params }) {
   const { id } = await params;
   const gameId = id.toUpperCase();
-  const body = await req.json();
-  const game = getGame(gameId);
+  const body = await req.json().catch(() => null);
+  if (typeof body?.action !== 'string') return NextResponse.json({ error: 'Acción inválida.' }, { status: 400 });
+  const game = syncBasta(gameId, getGame, updateGame);
   if (!game) return NextResponse.json({ error: 'Juego no encontrado' }, { status: 404 });
+
+  if (game.basta) {
+    const actor = getBastaMember(game, req.cookies.get('xtasis_basta_player')?.value);
+    if (body.action === 'join' || body.action === 'rejoin') {
+      if (actor) return NextResponse.json({ game: publicGame(game), player: actor });
+      if (body.action === 'rejoin') return NextResponse.json({ error: 'Vuelve a entrar con tu invitación.' }, { status: 403 });
+      if (!game.players.length && !isContentOwner(gameId, req.cookies.get('xtasis_room_owner')?.value)) {
+        return NextResponse.json({ error: 'Espera a que el anfitrión entre a la sala.' }, { status: 409 });
+      }
+      const { player, error } = joinGame(gameId, body.player);
+      if (error) return NextResponse.json({ error }, { status: 400 });
+      const response = NextResponse.json({ game: publicGame(game), player });
+      response.cookies.set('xtasis_basta_player', registerBastaMember(gameId, player.id), {
+        httpOnly: true, secure: req.nextUrl.protocol === 'https:', sameSite: 'strict', path: '/api/game/' + gameId, maxAge: 21600,
+      });
+      return response;
+    }
+    if (body.action !== 'configureContent') {
+      const result = handleBasta(game, body, actor);
+      if (result.error) return NextResponse.json({ error: result.error }, { status: result.status });
+      if (result.draft) return NextResponse.json(result.draft);
+      return NextResponse.json(publicGame(commitBasta(game, result.next, result.updates, getGame, updateGame)));
+    }
+    if (actor?.id !== body.playerId) return NextResponse.json({ error: 'Solo el anfitrión puede editar el contenido.' }, { status: 403 });
+  }
 
   if (body.action === 'configureContent') {
     const token = req.cookies.get('xtasis_room_owner')?.value;
@@ -93,7 +120,7 @@ export async function POST(req, { params }) {
     }
     const { config, error } = normalizeContent(body.config);
     if (error) return NextResponse.json({ error }, { status: 400 });
-    return NextResponse.json(updateGame(gameId, { contentConfig: config, contentRevision: revision + 1 }));
+    return NextResponse.json(publicGame(updateGame(gameId, { contentConfig: config, contentRevision: revision + 1 })));
   }
 
   if (body.action === 'join') {
@@ -124,7 +151,7 @@ export async function POST(req, { params }) {
 
   if (body.action === 'update') {
     let updates = { ...body.updates };
-    if (Object.hasOwn(updates, 'contentConfig') || Object.hasOwn(updates, 'contentRevision')) {
+    if (['contentConfig', 'contentRevision', 'basta', 'bastaDrafts'].some(key => Object.hasOwn(updates, key))) {
       return NextResponse.json({ error: 'Usa el editor de contenido de Ajustes.' }, { status: 400 });
     }
     updates = trackQuestions(game, updates, QUESTIONS_FOR_FORCED_DARE);

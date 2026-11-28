@@ -41,6 +41,7 @@ import {
   CocktailCinematic, TwistPicker, TwistBadge, PunishWheel, ClimaxOverlay, BondOverlay, HeatMeter,
 } from '@/features/game/components/overlays/GameEvents';
 import { ReflexOverlay, BottleOverlay, ParanoiaOverlay, HotSeatOverlay, AuctionOverlay, ImpostorOverlay } from '@/features/game/components/modes/SpecialModes';
+import BastaRoom from '@/features/basta/BastaRoom';
 
 const NONE_LIST = [];
 const NONE_MAP = {};
@@ -64,6 +65,12 @@ export default function GameClient({ gameId }) {
      */
     onGone: () => { clearSession(); router.push('/'); },
   });
+  if (game?.basta) return <BastaRoom game={game} push={push} />;
+  return <CardRoom gameId={gameId} game={game} push={push} />;
+}
+
+function CardRoom({ gameId, game, push }) {
+  const router = useRouter();
   const [me, setMe] = useState({ playerId: '', isHost: false });
   const [secretMode, setSecretMode] = useState(false);
 
