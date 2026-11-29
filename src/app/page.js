@@ -1,10 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { motion } from 'motion/react';
 import { LuArrowRight, LuCircleHelp, LuSettings2 } from 'react-icons/lu';
 import { Sheet } from '@/shared/ui/Drawer';
 import { getSettings } from '@/shared/browser/settings';
@@ -14,11 +13,10 @@ import { Spinner } from '@/shared/ui/Btn';
 import { loadSession, clearSession } from '@/features/game/client/session';
 import { PREVIEW_TRUTH } from '@/features/game/content/preview';
 
-const enter = {
-  initial: { opacity: 0, y: 12 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: .4, ease: [0.22, 1, 0.3, 1] },
-};
+const slides = [
+  { id: 'cards', title: 'Verdad o Reto' },
+  { id: 'basta', title: '¡Basta!' },
+];
 
 /**
  * Home — Muestra la entrada privada y permite crear, recuperar o ingresar a una sala.
@@ -33,6 +31,9 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [resume, setResume] = useState(null);
+  const [mode, setMode] = useState('cards');
+  const swipeStart = useRef(null);
+  const dots = useRef([]);
   useEffect(() => {
     const saved = loadSession();
     if (!saved) return;
@@ -74,6 +75,36 @@ export default function Home() {
       router.push(`/lobby/${code}`);
     } catch { setError('No encontramos esa sala. Revisa tu código.'); setBusy(false); }
   }
+
+  function finishSwipe(event) {
+    const start = swipeStart.current;
+    const touch = event.changedTouches[0];
+    swipeStart.current = null;
+    if (!start || !touch || busy) return;
+    const x = touch.clientX - start.x;
+    const y = touch.clientY - start.y;
+    if (Math.abs(x) > 45 && Math.abs(x) > 1.4 * Math.abs(y)) setMode(x < 0 ? 'basta' : 'cards');
+  }
+
+  function navigateDots(event) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || busy) return;
+    event.preventDefault();
+    const index = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : mode === 'cards' ? 1 : 0;
+    setMode(slides[index].id);
+    dots.current[index]?.focus();
+  }
+
+  function roomActions(id) {
+    return <div className="private-actions">
+      <button type="button" className="night-button primary" aria-label={id === 'basta' ? 'Crear sala de ¡Basta!' : undefined} disabled={busy} onClick={() => createRoom(id)}>
+        Crear sala {busy && sheet !== 'join' ? <Spinner /> : <LuArrowRight size={17} />}
+      </button>
+      <button type="button" className="night-button secondary" disabled={busy} onClick={() => { setError(''); setSheet('join'); }}>
+        Tengo un código
+      </button>
+    </div>;
+  }
+
   return (
     <main className="private-home">
       <header className="private-header">
@@ -84,35 +115,53 @@ export default function Home() {
         </div>
       </header>
 
-      <section className="private-entry" aria-labelledby="entry-title">
-        <motion.div className="private-intro" {...enter}>
-          <p className="private-label">Juego privado · +18</p>
-          <h1 id="entry-title">Verdad <em>o reto</em></h1>
-          <div className="private-actions">
-            <button type="button" className="night-button primary" disabled={busy} onClick={() => createRoom('cards')}>
-              Crear sala {busy && sheet !== 'join' ? <Spinner /> : <LuArrowRight size={17} />}
-            </button>
-            <button type="button" className="night-button secondary" disabled={busy} onClick={() => { setError(''); setSheet('join'); }}>
-              Tengo un código
-            </button>
+      <section className="private-hero" aria-label="Juegos de Xtasis" aria-roledescription="carrusel">
+        <div className="private-hero-track" onTouchStart={event => {
+          const touch = event.touches[0];
+          swipeStart.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
+        }} onTouchEnd={finishSwipe} onTouchCancel={() => { swipeStart.current = null; }}>
+          <div id="hero-cards" className="private-entry" role="group" aria-labelledby="hero-cards-title" data-active={mode === 'cards'} inert={mode !== 'cards'}>
+            <div className="private-intro">
+              <p className="private-label">Juego privado · +18</p>
+              <h1 id="hero-cards-title">Verdad <em>o reto</em></h1>
+              {roomActions('cards')}
+              <Link className="understated-link" href="/offline">Jugar en esta pantalla <LuArrowRight size={15} /></Link>
+            </div>
+
+            <div className="private-deck">
+              <div className="private-deck-art" aria-hidden="true">
+                <Image src="/images/xtasis-deck.webp" alt="" width={960} height={640} loading="eager" unoptimized />
+              </div>
+              <div className="private-card">
+                <span className="private-card-suit" aria-hidden="true">♡</span>
+                <span className="private-label">Verdad</span>
+                <p>{PREVIEW_TRUTH.lead} <em>{PREVIEW_TRUTH.emphasis}</em></p>
+                <span className="private-card-suit" aria-hidden="true">♡</span>
+              </div>
+            </div>
           </div>
-          <button type="button" className="understated-link" disabled={busy} onClick={() => createRoom('basta')}>Jugar ¡Basta! <LuArrowRight size={15} /></button>
-          <Link className="understated-link" href="/offline">Jugar en esta pantalla <LuArrowRight size={15} /></Link>
+          <div id="hero-basta" className="private-entry private-entry-basta" role="group" aria-labelledby="hero-basta-title" data-active={mode === 'basta'} inert={mode !== 'basta'}>
+            <div className="private-intro">
+              <p className="private-label">Juego privado · +18</p>
+              <h1 id="hero-basta-title">¡<em>Basta!</em></h1>
+              <p className="private-hero-copy">Una letra, categorías al azar y todos contra el reloj. El último lugar se juega una carta, una prenda o un shot.</p>
+              {roomActions('basta')}
+            </div>
+            <div className="private-basta-art" aria-hidden="true">
+              <Image src="/images/xtasis-basta-hero.webp" alt="" width={1100} height={1100} loading="eager" draggable={false} unoptimized />
+            </div>
+          </div>
+        </div>
+        <div className="private-hero-dots" role="group" aria-label="Elegir juego" onKeyDown={navigateDots}>
+          {slides.map(({ id, title }, index) =>
+            <button key={id} type="button" ref={button => { dots.current[index] = button; }} aria-label={title} aria-controls={`hero-${id}`}
+              aria-pressed={mode === id} disabled={busy} onClick={() => setMode(id)}><span /></button>
+          )}
+        </div>
+        <div className="private-hero-status">
           {error && sheet !== 'join' && <p className="night-error" role="alert">{error}</p>}
           {resume && <Link className="resume-link" href={`/${resume.status === 'playing' ? 'game' : 'lobby'}/${resume.gameId}`}>Volver a la sala {resume.gameId} <LuArrowRight size={15} /></Link>}
-        </motion.div>
-
-        <motion.div className="private-deck" {...enter} transition={{ ...enter.transition, delay: .08 }}>
-          <div className="private-deck-art" aria-hidden="true">
-            <Image src="/images/xtasis-deck.webp" alt="" width={960} height={640} loading="eager" unoptimized />
-          </div>
-          <div className="private-card">
-            <span className="private-card-suit" aria-hidden="true">♡</span>
-            <span className="private-label">Verdad</span>
-            <p>{PREVIEW_TRUTH.lead} <em>{PREVIEW_TRUTH.emphasis}</em></p>
-            <span className="private-card-suit" aria-hidden="true">♡</span>
-          </div>
-        </motion.div>
+        </div>
       </section>
 
       <Sheet open={sheet === 'join'} onOpenChange={open => !open && setSheet(null)} title="Entrar a una sala" subtitle="Usa el código de cuatro caracteres que te compartieron.">

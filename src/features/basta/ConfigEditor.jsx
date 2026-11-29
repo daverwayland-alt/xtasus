@@ -5,7 +5,7 @@ import { Btn } from '@/shared/ui/Btn';
 import { Sheet } from '@/shared/ui/Drawer';
 import { act } from '@/features/game/client/useGameStream';
 import { LEVEL_THEME } from '@/features/game/content/modes';
-import { LETTERS, normalize, PACKS, PENALTIES, validateConfig } from './rules';
+import { LETTERS, normalize, PACKS, PENALTIES, STOP_RULES, validateConfig } from './rules';
 import styles from './basta.module.css';
 
 const STORAGE = 'xtasis_basta_settings';
@@ -72,7 +72,10 @@ export function ConfigEditor({ config, onSave, between }) {
     <form className={styles.editor} onSubmit={save}>
       <div className={styles.fields}>
         <label>Rondas<input className="input" type="number" min="1" max="12" value={draft.rounds || ''} disabled={between} onChange={e => set('rounds', Number(e.target.value))} /></label>
-        <label>Segundos por ronda<input className="input" type="number" min="20" max="120" value={draft.seconds || ''} onChange={e => set('seconds', Number(e.target.value))} /></label>
+        <label>Tiempo por ronda (segundos)<input className="input" type="number" min="20" max="120" value={draft.seconds || ''} onChange={e => set('seconds', Number(e.target.value))} /></label>
+        <label>Cierre de ronda<select aria-label="Cierre de ronda" aria-describedby="basta-stop-rule-help" className="input" value={draft.stopRule ?? 'first'} onChange={e => set('stopRule', e.target.value)}>
+          {Object.entries(STOP_RULES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
         <label>Casillas por ronda<input className="input" type="number" min="3" max="12" value={draft.cells || ''} disabled={draft.mode === 'fixed'} onChange={e => set('cells', Number(e.target.value))} /></label>
         <label>Casillas<select className="input" value={draft.mode} onChange={e => set('mode', e.target.value)}>
           <option value="mixed">Fijas + aleatorias</option><option value="random">Todas aleatorias</option><option value="fixed">Solo las marcadas</option>
@@ -84,6 +87,11 @@ export function ConfigEditor({ config, onSave, between }) {
           {Object.entries(PENALTIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
       </div>
+      <p id="basta-stop-rule-help" className={styles.configHint}>{
+        draft.stopRule === 'majority' ? 'Cada jugador entrega su hoja con ¡Basta! La ronda cierra cuando lo pulsa más de la mitad o se agota el tiempo.'
+          : draft.stopRule === 'timer' ? 'Todos pueden escribir hasta que se agote el tiempo.'
+            : 'La primera persona que completa su hoja puede pulsar ¡Basta! para cerrar la ronda antes del tiempo límite.'
+      }</p>
       {draft.penalty === 'roulette' && <fieldset>
         <legend>Opciones de la ruleta</legend>
         <div className={styles.actions}>{['truth', 'forfeit', 'shot', 'custom'].map(kind =>

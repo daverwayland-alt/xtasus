@@ -1,4 +1,9 @@
 export const LETTERS = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ';
+export const STOP_RULES = {
+  first: 'Primer ¡Basta!',
+  majority: '¡Basta! por mayoría',
+  timer: 'Solo por tiempo',
+};
 export const PENALTIES = {
   truth: 'Verdad o Reto', forfeit: 'Prenda', shot: 'Shot', roulette: 'Ruleta', custom: 'Personalizado',
 };
@@ -13,7 +18,7 @@ export const PACKS = {
 };
 
 export const DEFAULT_CONFIG = {
-  rounds: 5, seconds: 60, cells: 6, mode: 'mixed', letters: 'ABCDEFGHILMNÑOPRSTUV', level: 1,
+  rounds: 5, seconds: 60, stopRule: 'first', cells: 6, mode: 'mixed', letters: 'ABCDEFGHILMNÑOPRSTUV', level: 1,
   penalty: 'truth', roulette: ['truth', 'forfeit', 'shot'], custom: [],
   categories: PACKS.Clásico.map((name, index) => ({ name, fixed: index < 3 })),
 };
@@ -37,11 +42,12 @@ export function similarity(a, b) {
 }
 
 export function validateConfig(input) {
-  const { rounds, seconds, cells, mode, level, penalty, roulette, custom } = input || {};
+  const { rounds, seconds, stopRule = DEFAULT_CONFIG.stopRule, cells, mode, level, penalty, roulette, custom } = input || {};
   const inRange = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
   if (!inRange(rounds, 1, 12) || !inRange(seconds, 20, 120) || !inRange(cells, 3, 12) || !inRange(level, 1, 3)) {
     return { error: 'Elige 1–12 rondas, 20–120 segundos, 3–12 casillas y un nivel válido.' };
   }
+  if (typeof stopRule !== 'string' || !Object.hasOwn(STOP_RULES, stopRule)) return { error: 'Elige una condición de cierre válida.' };
   const letters = [...new Set(typeof input.letters === 'string' ? input.letters : '')].filter(letter => LETTERS.includes(letter)).join('');
   if (letters.length < rounds) return { error: 'Selecciona al menos una letra diferente por ronda.' };
   if (!['fixed', 'mixed', 'random'].includes(mode) || !Array.isArray(input.categories) || input.categories.length > 60) {
@@ -67,8 +73,10 @@ export function validateConfig(input) {
     return { error: 'Escribe al menos una consigna personalizada.' };
   }
   if (penalty === 'roulette' && !roulette.length) return { error: 'Agrega al menos una opción a la ruleta.' };
-  return { config: { rounds, seconds, cells, mode, letters, level, categories, penalty, roulette: [...new Set(roulette)], custom: custom.map(text => text.trim()) } };
+  return { config: { rounds, seconds, stopRule, cells, mode, letters, level, categories, penalty, roulette: [...new Set(roulette)], custom: custom.map(text => text.trim()) } };
 }
+
+export const majorityNeeded = count => Math.floor(count / 2) + 1;
 
 export function drawCategories(config, used, random = Math.random) {
   if (config.mode === 'fixed') return { categories: config.categories.filter(item => item.fixed).map(item => item.name), used };

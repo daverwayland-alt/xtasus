@@ -1,5 +1,5 @@
 import { getRandomCard } from '@/features/game/engine/draw-card';
-import { DEFAULT_CONFIG, PRIZES, drawCategories, reviewRows, scoreCategory, validateConfig } from './rules';
+import { DEFAULT_CONFIG, PRIZES, drawCategories, majorityNeeded, reviewRows, scoreCategory, validateConfig } from './rules';
 
 const REVIEW_MS = 25_000;
 const INTERLUDE_MS = 120_000;
@@ -10,7 +10,7 @@ export function initialBasta(config = DEFAULT_CONFIG) {
   return {
     config, revision: 0, configRevision: 0, phase: 'lobby', number: 0, roundId: null,
     letter: '', lettersUsed: [], categories: [], categoryCycle: [],
-    startsAt: null, endsAt: null, progress: {}, review: null, results: [],
+    startsAt: null, endsAt: null, progress: {}, stopVotes: [], review: null, results: [],
     scores: {}, history: [], interlude: null,
   };
 }
@@ -31,7 +31,7 @@ function startRound(basta, now) {
   return {
     ...basta, phase: 'writing', number: basta.number + 1, roundId: crypto.randomUUID(),
     letter, lettersUsed: [...basta.lettersUsed, letter], categories, categoryCycle: used,
-    startsAt, endsAt: startsAt + config.seconds * 1000, progress: {},
+    startsAt, endsAt: startsAt + config.seconds * 1000, progress: {}, stopVotes: [],
     review: null, results: [], interlude: null, closedBy: null,
   };
 }
@@ -161,17 +161,22 @@ export function handleBasta(game, body, actor, now = Date.now()) {
     if (action === 'bastaRestore') return { draft: old || { sequence: 0, answers: [] } };
     if (['bastaSave', 'bastaStop'].includes(action)) {
       if (now < b.startsAt) return fail('Espera a que comience la ronda.');
+      const stopRule = b.config.stopRule ?? DEFAULT_CONFIG.stopRule;
+      const stopVotes = b.stopVotes ?? [];
+      const stopping = action === 'bastaStop';
+      if (stopping && stopRule === 'timer') return fail('La ronda se cierra cuando termina el tiempo.');
+      if (stopVotes.includes(id)) return { unchanged: true };
       if (!Array.isArray(body.answers) || !Number.isSafeInteger(body.sequence) || body.sequence < 1) {
         return fail('La hoja de respuestas no es válida.', 400);
       }
       const answers = b.categories.map((_, i) => typeof body.answers[i] === 'string' ? body.answers[i].slice(0, 80).trim() : '');
       const draft = old && old.sequence >= body.sequence ? old : { sequence: body.sequence, answers };
-      if (action === 'bastaStop' && !draft.answers.every(answer => /\p{L}/u.test(answer))) return fail('Completa todas las casillas para pulsar ¡Basta!');
+      if (stopping && !draft.answers.every(answer => /\p{L}/u.test(answer))) return fail('Completa todas las casillas para pulsar ¡Basta!');
       const bastaDrafts = { ...game.bastaDrafts, [id]: draft };
       const count = draft.answers.filter(answer => /\p{L}/u.test(answer)).length;
-      const next = action === 'bastaStop'
-        ? closeWriting({ ...game, bastaDrafts }, id, now)
-        : { ...b, progress: { ...b.progress, [id]: count } };
+      const writing = { ...b, progress: { ...b.progress, [id]: count }, stopVotes: stopping ? [...stopVotes, id] : stopVotes };
+      const closes = stopping && (stopRule === 'first' || writing.stopVotes.length >= majorityNeeded(game.players.length));
+      const next = closes ? closeWriting({ ...game, basta: writing, bastaDrafts }, id, now) : writing;
       return { next, updates: { bastaDrafts } };
     }
   }

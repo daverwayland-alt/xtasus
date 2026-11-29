@@ -10,7 +10,7 @@ import { currentIdentity } from '@/features/game/client/session';
 import { CardStage } from '@/features/game/components/table/CardStage';
 import { LEVEL_THEME } from '@/features/game/content/modes';
 import { BastaSettings } from './ConfigEditor';
-import { PENALTIES } from './rules';
+import { majorityNeeded, PENALTIES } from './rules';
 import styles from './basta.module.css';
 
 function useTime() {
@@ -38,6 +38,10 @@ function Writing({ game, push, myId, send, busy }) {
   const draft = useRef({ sequence: 0, answers: [] });
   const acknowledged = useRef(0);
   const hasAnswers = answers !== null;
+  const stopRule = b.config.stopRule ?? 'first';
+  const stopVotes = b.stopVotes ?? [];
+  const voted = stopVotes.includes(myId);
+  const needed = majorityNeeded(game.players.length);
 
   useEffect(() => {
     let active = true;
@@ -56,7 +60,7 @@ function Writing({ game, push, myId, send, busy }) {
   }, [id, b.roundId, retry]);
 
   useEffect(() => {
-    if (!hasAnswers) return;
+    if (!hasAnswers || voted) return;
     let active = true;
     let sending = false;
     async function save() {
@@ -74,7 +78,7 @@ function Writing({ game, push, myId, send, busy }) {
     }
     const timer = setInterval(save, 220);
     return () => { active = false; clearInterval(timer); };
-  }, [id, b.roundId, b.endsAt, push, hasAnswers]);
+  }, [id, b.roundId, b.endsAt, push, hasAnswers, voted]);
 
   function edit(index, value) {
     const next = b.categories.map((_, i) => i === index ? value : (draft.current.answers[i] || ''));
@@ -92,9 +96,12 @@ function Writing({ game, push, myId, send, busy }) {
     <div className={styles.answerGrid}>
       {b.categories.map((label, index) => <label key={label}>
         <span>{label}</span>
-        <input autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={80} className="input" value={answers?.[index] || ''} disabled={!answers || waiting || now >= b.endsAt}
+        <input autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={80} enterKeyHint={index + 1 === b.categories.length ? 'done' : 'next'} className="input" value={answers?.[index] || ''} disabled={!answers || voted || waiting || now >= b.endsAt}
           onChange={event => edit(index, event.target.value)} onKeyDown={event => {
-            if (event.key === 'Enter') event.currentTarget.closest('label')?.nextElementSibling?.querySelector('input')?.focus();
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            const next = event.currentTarget.closest('label')?.nextElementSibling?.querySelector('input');
+            if (next) next.focus();
+            else event.currentTarget.blur();
           }} />
       </label>)}
     </div>
@@ -103,7 +110,13 @@ function Writing({ game, push, myId, send, busy }) {
       <div className={styles.progress} aria-label="Progreso de los jugadores">
         {game.players.map(player => <span key={player.id}>{player.id === myId ? 'Tú' : player.name} <b>{b.progress[player.id] || 0}/{b.categories.length}</b></span>)}
       </div>
-      <Btn variant="acid" size="xl" disabled={!filled || waiting || busy || now >= b.endsAt} onClick={() => send('bastaStop', draft.current)}>¡BASTA!</Btn>
+      {stopRule === 'timer' && <span className={styles.stopHint}>Cierra al terminar el tiempo</span>}
+      {stopRule !== 'timer' && <div className={styles.stopControl}>
+        {stopRule === 'majority' && <span className={styles.stopHint} role="status">{stopVotes.length} de {needed} para cerrar</span>}
+        <Btn variant="acid" size="xl" disabled={!filled || waiting || busy || voted || now >= b.endsAt} onClick={() => send('bastaStop', draft.current)}>
+          {voted ? 'Hoja entregada' : '¡BASTA!'}
+        </Btn>
+      </div>}
     </div>
   </>;
 }

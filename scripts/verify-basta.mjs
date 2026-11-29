@@ -155,4 +155,45 @@ assert.equal(response.data.basta.number, 1);
 assert.deepEqual(response.data.basta.history, []);
 assert.deepEqual(response.data.basta.scores, {});
 assert.deepEqual(response.data.playedCards, []);
+
+async function testStopRule(stopRule) {
+  const players = [browser(), browser(), browser()];
+  const room = await players[0]('/api/game', { mode: 'basta' });
+  const address = '/api/game/' + room.data.id;
+  const action = (index, name, payload) => players[index](address, { action: name, ...payload });
+  for (const [index, name] of ['Ana', 'Luis', 'Carla'].entries()) {
+    const joined = await action(index, 'join', { player: { name } });
+    assert.equal(joined.status, 200);
+  }
+  assert.equal((await action(0, 'bastaConfigure', {
+    configRevision: 0, config: { ...configured, stopRule, rounds: 1, letters: 'P' },
+  })).status, 200);
+  const started = (await action(0, 'bastaStart')).data.basta;
+  assert.equal(started.endsAt - started.startsAt, 20_000);
+  await delay(Math.max(0, started.startsAt - Date.now() + 25));
+  const draft = { roundId: started.roundId, sequence: 1, answers: ['Perro', 'Paula', 'Puebla'] };
+  assert.equal((await action(0, 'bastaSave', draft)).status, 200);
+  const first = await action(0, 'bastaStop', draft);
+  if (stopRule === 'timer') {
+    assert.equal(first.status, 409);
+    assert.equal((await players[0](address)).data.basta.phase, 'writing');
+    await delay(Math.max(0, started.endsAt - Date.now() + 50));
+    const timed = (await players[0](address)).data.basta;
+    assert.equal(timed.phase, 'review');
+    assert.equal(timed.closedBy, null);
+    assert.equal(timed.review.rows[0].entries[0].text, 'Perro');
+    return;
+  }
+  assert.equal(first.data.basta.phase, 'writing');
+  assert.equal(first.data.basta.stopVotes.length, 1);
+  const duplicate = await action(0, 'bastaStop', { ...draft, sequence: 2, answers: ['Puma', 'Pablo', 'Perú'] });
+  assert.equal(duplicate.data.basta.stopVotes.length, 1);
+  assert.equal((await action(0, 'bastaRestore', draft)).data.answers[0], 'Perro');
+  const majority = await action(1, 'bastaStop', draft);
+  assert.equal(majority.data.basta.phase, 'review');
+  assert.equal(majority.data.basta.stopVotes.length, 2);
+}
+
+await Promise.all([testStopRule('timer'), testStopRule('majority')]);
 console.log('PASS: categorías, privacidad GET/SSE, recuperación, cierre concurrente, votos, bonos, ruleta, mazo y revancha.');
+console.log('PASS: cierre por mayoría o por reloj, voto único, hoja bloqueada y duración configurada.');

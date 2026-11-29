@@ -104,6 +104,7 @@ export async function POST(req, { params }) {
       const result = handleBasta(game, body, actor);
       if (result.error) return NextResponse.json({ error: result.error }, { status: result.status });
       if (result.draft) return NextResponse.json(result.draft);
+      if (result.unchanged) return NextResponse.json(publicGame(game));
       return NextResponse.json(publicGame(commitBasta(game, result.next, result.updates, getGame, updateGame)));
     }
     if (actor?.id !== body.playerId) return NextResponse.json({ error: 'Solo el anfitrión puede editar el contenido.' }, { status: 403 });

@@ -23,6 +23,7 @@ import { symbolLabel } from '@/features/game/content/symbols';
 import confetti from 'canvas-confetti';
 import { AVATARS, CONFETTI } from '@/features/game/content/modes';
 import { BastaSettings } from '@/features/basta/ConfigEditor';
+import { STOP_RULES } from '@/features/basta/rules';
 
 
 /**
@@ -372,7 +373,7 @@ export default function LobbyClient({ gameId }) {
 
               {/* Confesionario */}
               {game.basta && <section className="panel p-4">
-                <p className="eyebrow mb-2">¡Basta! · {game.basta.config.rounds} rondas · {game.basta.config.seconds} s</p>
+                <p className="eyebrow mb-2">¡Basta! · {game.basta.config.rounds} rondas · {game.basta.config.seconds} s · {STOP_RULES[game.basta.config.stopRule ?? 'first']}</p>
                 {isHost && <BastaSettings game={game} push={push} />}
               </section>}
               {!game.basta && <button className="tile tile-glow flex items-center gap-3" onClick={() => setConfOpen(true)}>
