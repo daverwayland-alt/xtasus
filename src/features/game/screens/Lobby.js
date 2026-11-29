@@ -24,6 +24,7 @@ import confetti from 'canvas-confetti';
 import { AVATARS, CONFETTI } from '@/features/game/content/modes';
 import { BastaSettings } from '@/features/basta/ConfigEditor';
 import { STOP_RULES } from '@/features/basta/rules';
+import bastaStyles from '@/features/basta/basta.module.css';
 
 
 /**
@@ -43,6 +44,7 @@ export default function LobbyClient({ gameId }) {
      */
     onGone: () => router.push('/'),
   });
+  const isBasta = Boolean(game?.basta);
   const [me, setMe] = useState({ playerId: '', isHost: false });
   const [ready, setReady] = useState(false);
   const [name, setName] = useState('');
@@ -84,10 +86,10 @@ export default function LobbyClient({ gameId }) {
   /* Cuando el host arranca → todos al juego */
   useEffect(() => {
     if (game?.status === 'playing' && isJoined) {
-      feel('levelup', 'heavy');
+      if (!isBasta) feel('levelup', 'heavy');
       router.push(`/game/${gameId}`);
     }
-  }, [game?.status, isJoined, gameId, router]);
+  }, [game?.status, isJoined, gameId, router, isBasta]);
 
   /**
    * handleJoin — Registra el nombre y el símbolo del participante en la sala.
@@ -103,14 +105,14 @@ export default function LobbyClient({ gameId }) {
     if (!data || data.error) {
       setError(data?.error || 'Error de conexión. Inténtalo de nuevo.');
       setJoining(false);
-      feel('fail', 'fail');
+      if (!isBasta) feel('fail', 'fail');
       return;
     }
     saveSession({ gameId, playerId: data.player.id, isHost: data.player.isHost, name: data.player.name });
     setMe({ playerId: data.player.id, isHost: data.player.isHost });
     push(data.game);
-    feel('success', 'success');
-    confetti({ particleCount: 70, spread: 60, origin: { y: 0.7 }, colors: CONFETTI });
+    if (!isBasta) feel('success', 'success');
+    confetti({ particleCount: 70, spread: 60, origin: { y: 0.7 }, colors: CONFETTI, disableForReducedMotion: true });
     setJoining(false);
   };
 
@@ -123,7 +125,7 @@ export default function LobbyClient({ gameId }) {
   const handleStart = async () => {
     if (!game || game.players.length < 2) return;
     setStarting(true);
-    feel('pop', 'heavy');
+    if (!isBasta) feel('pop', 'heavy');
     const data = await act(gameId, game.basta ? { action: 'bastaStart' } : { action: 'update', updates: { status: 'playing' } });
     if (data && !data.error) push(data);
     else {
@@ -141,7 +143,7 @@ export default function LobbyClient({ gameId }) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      feel('pop', 'light');
+      if (!isBasta) feel('pop', 'light');
       setTimeout(() => setCopied(false), 1800);
     } catch {
       toast.error('No se pudo copiar');
@@ -215,7 +217,7 @@ export default function LobbyClient({ gameId }) {
           <p className="text-sm mt-2 mb-5" style={{ color: 'var(--muted)' }}>
             Pide al host que cree una sala nueva para la siguiente ronda.
           </p>
-          <Btn variant="acid" full onClick={() => router.push('/')}>Volver al inicio</Btn>
+          <Btn quiet={isBasta} variant="acid" full onClick={() => router.push('/')}>Volver al inicio</Btn>
         </div>
       </div>
     );
@@ -228,11 +230,11 @@ export default function LobbyClient({ gameId }) {
         <SetupIntro lobby />
         {/* ── Top ── */}
         <div className="lobby-top flex items-center justify-between">
-          <Btn variant="ghost" size="sm" icon aria-label="Volver" onClick={() => router.push('/')}>
+          <Btn quiet={isBasta} variant="ghost" size="sm" icon aria-label="Volver" onClick={() => router.push('/')}>
             <LuArrowLeft size={16} />
           </Btn>
           <span className="eyebrow">Sala de espera</span>
-          <Btn variant="ghost" size="sm" icon aria-label="Ajustes" onClick={() => setSettingsOpen(true)}>
+          <Btn quiet={isBasta} variant="ghost" size="sm" icon aria-label="Ajustes" onClick={() => setSettingsOpen(true)}>
             <LuSettings2 size={16} />
           </Btn>
         </div>
@@ -250,7 +252,7 @@ export default function LobbyClient({ gameId }) {
               {url ? <QRCodeSVG value={url} size={104} bgColor="#ffffff" fgColor="#07050d" level="M" /> : <div style={{ width: 104, height: 104 }} />}
             </div>
             <div className="flex-1 flex flex-col gap-2">
-              <Btn variant="ghost" size="sm" full onClick={() => copy(gameId)}>
+              <Btn quiet={isBasta} variant="ghost" size="sm" full onClick={() => copy(gameId)}>
                 <AnimatePresence mode="wait" initial={false}>
                   {copied ? (
                     <motion.span key="ok" initial={{ scale: 0 }} animate={{ scale: 1 }} className="inline-flex items-center gap-2">
@@ -263,7 +265,7 @@ export default function LobbyClient({ gameId }) {
                   )}
                 </AnimatePresence>
               </Btn>
-              <Btn variant="cyan" size="sm" full onClick={share}>
+              <Btn quiet={isBasta} variant="cyan" size="sm" full onClick={share}>
                 <LuShare2 size={14} /> Compartir enlace
               </Btn>
             </div>
@@ -293,7 +295,7 @@ export default function LobbyClient({ gameId }) {
                       aria-pressed={avatar === a}
                       aria-label={`Avatar ${symbolLabel(a)}`}
                       className="avatar-pick"
-                      onClick={() => { feel('tick', 'tick'); setAvatar(a); }}>
+                      onClick={() => { if (!isBasta) feel('tick', 'tick'); setAvatar(a); }}>
                       <PlayerSymbol symbol={a} />
                     </motion.button>
                   ))}
@@ -317,7 +319,7 @@ export default function LobbyClient({ gameId }) {
                 )}
               </div>
 
-              <Btn type="submit" variant="acid" size="xl" full disabled={joining || !name.trim()}>
+              <Btn quiet={isBasta} type="submit" variant="acid" size="xl" full disabled={joining || !name.trim()}>
                 {joining ? <Spinner size={22} /> : <><PlayerSymbol symbol={avatar} size={24} /> Tomar asiento</>}
               </Btn>
             </motion.form>
@@ -372,8 +374,11 @@ export default function LobbyClient({ gameId }) {
               </section>
 
               {/* Confesionario */}
-              {game.basta && <section className="panel p-4">
-                <p className="eyebrow mb-2">¡Basta! · {game.basta.config.rounds} rondas · {game.basta.config.seconds} s · {STOP_RULES[game.basta.config.stopRule ?? 'first']}</p>
+              {game.basta && <section className={bastaStyles.lobbyCard}>
+                <h2>¡Basta!</h2>
+                <p><span className="d-badge">{game.basta.config.rounds} rondas</span>
+                  <span className="d-badge">{game.basta.config.seconds} s por ronda</span>
+                  <span className="d-badge">{STOP_RULES[game.basta.config.stopRule ?? 'first']}</span></p>
                 {isHost && <BastaSettings game={game} push={push} />}
               </section>}
               {!game.basta && <button className="tile tile-glow flex items-center gap-3" onClick={() => setConfOpen(true)}>
@@ -396,7 +401,7 @@ export default function LobbyClient({ gameId }) {
 
               {/* Start */}
               {isHost ? (
-                <Btn variant="acid" size="xl" full onClick={handleStart} disabled={!canStart || starting}>
+                <Btn quiet={isBasta} variant="acid" size="xl" full onClick={handleStart} disabled={!canStart || starting}>
                   {starting ? <Spinner size={22} /> : canStart ? <><LuPlay size={20} /> {game.basta ? 'Comenzar ¡Basta!' : 'Comenzar la noche'}</> : 'Faltan jugadores (mín. 2)'}
                 </Btn>
               ) : (

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { drawCategories, normalize, reviewRows, scoreCategory } from '../src/features/basta/rules.js';
+import { DEFAULT_CONFIG, drawCategories, normalize, reviewRows, scoreCategory, validateConfig } from '../src/features/basta/rules.js';
 
 const base = process.env.XTASIS_QA_URL || 'http://localhost:3000';
 const peer = process.env.XTASIS_QA_PEER_URL || base;
@@ -27,6 +27,8 @@ function browser(origin = base) {
 
 assert.equal(normalize('  ÁGUILA! '), 'aguila');
 assert.equal(normalize('N\u0303ANDÚ'), 'ñandu');
+assert.equal(DEFAULT_CONFIG.categories.length, 12);
+assert.equal(DEFAULT_CONFIG.cells, 12);
 const grouped = reviewRows([{ id: 'a' }, { id: 'b' }, { id: 'c' }], {
   a: { answers: ['Perro'] }, b: { answers: ['Perros'] }, c: { answers: ['Perro de agua'] },
 }, 0, 'P');
@@ -39,6 +41,12 @@ const categoryConfig = { mode: 'mixed', cells: 3, categories: [
 const first = drawCategories(categoryConfig, [], () => 0);
 assert.deepEqual(first.categories, ['Fija', 'A', 'B']);
 assert.deepEqual(drawCategories(categoryConfig, first.used, () => 0).categories, ['Fija', 'C', 'D']);
+const allRandom = { ...DEFAULT_CONFIG, categories: DEFAULT_CONFIG.categories.map(item => ({ ...item, fixed: false })) };
+assert.ok(validateConfig(allRandom).config);
+const allFixed = { ...DEFAULT_CONFIG, categories: DEFAULT_CONFIG.categories.map(item => ({ ...item, fixed: true })) };
+assert.equal(drawCategories(validateConfig(allFixed).config, []).categories.length, 12);
+const short = reviewRows([{ id: 'a' }], { a: { answers: ['P'] } }, 0, 'P');
+assert.equal(short.zero[0].reason, 'short');
 
 const clients = Array.from({ length: 5 }, (_, index) => browser(index % 2 ? peer : base));
 const names = ['Ana', 'Luis', 'Sofía', 'Diego', 'Carla'];
@@ -95,6 +103,12 @@ assert.deepEqual(stop.map(item => item.status).sort(), [200, 409]);
 current = stop.find(item => item.status === 200).data.basta;
 assert.equal(current.review.rows[0].entries.length, 2);
 const reject = current.review.rows.find(row => row.entries[0].id === ids[4]);
+const ballot = { roundId: current.roundId, ballot: current.review.ballot, rowId: reject.id };
+const firstVeto = await post(0, 'bastaVote', { ...ballot, valid: false });
+assert.equal(firstVeto.data.basta.review.votesNeeded, 3);
+assert.equal(scoreCategory(firstVeto.data.basta.review).find(item => item.id === ids[4]).base, 100);
+const restoredVote = await post(0, 'bastaVote', { ...ballot, valid: true });
+assert.equal(Object.hasOwn(restoredVote.data.basta.review.rows.find(row => row.id === reject.id).votes, ids[0]), false);
 for (const index of [0, 1, 2]) {
   const voted = await post(index, 'bastaVote', { roundId: current.roundId, ballot: current.review.ballot, rowId: reject.id, valid: false });
   assert.equal(voted.status, 200);

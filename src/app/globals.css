@@ -1,4 +1,12 @@
 @import 'tailwindcss' source('..');
+@import '@radix-ui/themes/styles.css';
+
+@plugin 'daisyui' {
+  themes: false;
+  include: countdown, badge;
+  prefix: 'd-';
+  logs: false;
+}
 
 /* ═══════════════════════════════════════════════════════════
    XTASIS v3 — "VELVET NIGHT"

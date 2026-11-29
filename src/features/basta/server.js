@@ -1,7 +1,7 @@
 import { getRandomCard } from '@/features/game/engine/draw-card';
-import { DEFAULT_CONFIG, PRIZES, drawCategories, majorityNeeded, reviewRows, scoreCategory, validateConfig } from './rules';
+import { DEFAULT_CONFIG, PRIZES, drawCategories, hasAnswer, majorityNeeded, reviewRows, scoreCategory, validateConfig } from './rules';
 
-const REVIEW_MS = 25_000;
+const REVIEW_MS = 10_000;
 const INTERLUDE_MS = 120_000;
 const timers = globalThis.xtasisBastaTimers ??= new Map();
 const pick = items => items[Math.floor(Math.random() * items.length)];
@@ -30,7 +30,7 @@ function startRound(basta, now) {
   const startsAt = now + 4000;
   return {
     ...basta, phase: 'writing', number: basta.number + 1, roundId: crypto.randomUUID(),
-    letter, lettersUsed: [...basta.lettersUsed, letter], categories, categoryCycle: used,
+    letter, lettersUsed: [...basta.lettersUsed, letter], categories, categoryCycle: used, drawLetters: letters,
     startsAt, endsAt: startsAt + config.seconds * 1000, progress: {}, stopVotes: [],
     review: null, results: [], interlude: null, closedBy: null,
   };
@@ -38,9 +38,10 @@ function startRound(basta, now) {
 
 function beginReview(game, index, now) {
   const { basta } = game;
+  const review = reviewRows(game.players, game.bastaDrafts || {}, index, basta.letter);
   return {
-    ...reviewRows(game.players, game.bastaDrafts || {}, index, basta.letter),
-    index, ballot: crypto.randomUUID(), ready: [], endsAt: now + REVIEW_MS,
+    ...review, index, ballot: crypto.randomUUID(), ready: [], startsAt: now,
+    endsAt: now + (review.rows.length ? REVIEW_MS : 5000),
   };
 }
 
@@ -172,9 +173,9 @@ export function handleBasta(game, body, actor, now = Date.now()) {
       }
       const answers = b.categories.map((_, i) => typeof body.answers[i] === 'string' ? body.answers[i].slice(0, 80).trim() : '');
       const draft = old && old.sequence >= body.sequence ? old : { sequence: body.sequence, answers };
-      if (stopping && !draft.answers.every(answer => /\p{L}/u.test(answer))) return fail('Completa todas las casillas para pulsar ¡Basta!');
+      if (stopping && !draft.answers.every(hasAnswer)) return fail('Completa cada casilla con al menos dos letras para pulsar ¡Basta!');
       const bastaDrafts = { ...game.bastaDrafts, [id]: draft };
-      const count = draft.answers.filter(answer => /\p{L}/u.test(answer)).length;
+      const count = draft.answers.filter(hasAnswer).length;
       const writing = { ...b, progress: { ...b.progress, [id]: count }, stopVotes: stopping ? [...stopVotes, id] : stopVotes };
       const closes = stopping && (stopRule === 'first' || writing.stopVotes.length >= majorityNeeded(game.players.length));
       const next = closes ? closeWriting({ ...game, basta: writing, bastaDrafts }, id, now) : writing;
@@ -186,8 +187,10 @@ export function handleBasta(game, body, actor, now = Date.now()) {
     const { review } = b;
     const row = review.rows.find(item => item.id === body.rowId);
     if (action === 'bastaVote' && row && typeof body.valid === 'boolean' && !review.ready.includes(id)) {
-      return { next: { ...b, review: { ...review, rows: review.rows.map(item =>
-        item === row ? { ...row, votes: { ...row.votes, [id]: body.valid } } : item) } } };
+      const votes = { ...row.votes };
+      if (body.valid) delete votes[id];
+      else votes[id] = false;
+      return { next: { ...b, review: { ...review, rows: review.rows.map(item => item === row ? { ...row, votes } : item) } } };
     }
     if (action === 'bastaSplit' && row && !review.ready.includes(id)) {
       const groups = Map.groupBy(row.entries, entry => entry.key);
@@ -195,7 +198,7 @@ export function handleBasta(game, body, actor, now = Date.now()) {
       const rows = review.rows.flatMap(item => item === row
         ? [...groups.values()].map(entries => ({ id: entries[0].id, entries, votes: {} }))
         : [item]);
-      return { next: { ...b, review: { ...review, rows, ballot: crypto.randomUUID(), ready: [], endsAt: Math.max(review.endsAt, now + 15_000) } } };
+      return { next: { ...b, review: { ...review, rows, ballot: crypto.randomUUID(), ready: [], startsAt: now, endsAt: now + REVIEW_MS } } };
     }
     if (action === 'bastaReviewReady') {
       const ready = [...new Set([...review.ready, id])];

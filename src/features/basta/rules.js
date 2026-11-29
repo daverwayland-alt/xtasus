@@ -18,9 +18,9 @@ export const PACKS = {
 };
 
 export const DEFAULT_CONFIG = {
-  rounds: 5, seconds: 60, stopRule: 'first', cells: 6, mode: 'mixed', letters: 'ABCDEFGHILMNÑOPRSTUV', level: 1,
+  rounds: 5, seconds: 60, stopRule: 'first', cells: 12, mode: 'mixed', letters: 'ABCDEFGHILMNÑOPRSTUV', level: 1,
   penalty: 'truth', roulette: ['truth', 'forfeit', 'shot'], custom: [],
-  categories: PACKS.Clásico.map((name, index) => ({ name, fixed: index < 3 })),
+  categories: PACKS.Clásico.slice(0, 12).map((name, index) => ({ name, fixed: index < 3 })),
 };
 
 export function normalize(value) {
@@ -44,8 +44,8 @@ export function similarity(a, b) {
 export function validateConfig(input) {
   const { rounds, seconds, stopRule = DEFAULT_CONFIG.stopRule, cells, mode, level, penalty, roulette, custom } = input || {};
   const inRange = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
-  if (!inRange(rounds, 1, 12) || !inRange(seconds, 20, 120) || !inRange(cells, 3, 12) || !inRange(level, 1, 3)) {
-    return { error: 'Elige 1–12 rondas, 20–120 segundos, 3–12 casillas y un nivel válido.' };
+  if (!inRange(rounds, 1, 12) || !inRange(seconds, 20, 120) || !inRange(cells, 3, 60) || !inRange(level, 1, 3)) {
+    return { error: 'Elige de 1 a 12 rondas, de 20 a 120 segundos y al menos 3 casillas.' };
   }
   if (typeof stopRule !== 'string' || !Object.hasOwn(STOP_RULES, stopRule)) return { error: 'Elige una condición de cierre válida.' };
   const letters = [...new Set(typeof input.letters === 'string' ? input.letters : '')].filter(letter => LETTERS.includes(letter)).join('');
@@ -63,8 +63,8 @@ export function validateConfig(input) {
   }
   if (mode !== 'fixed' && categories.length < cells) return { error: 'Agrega suficientes categorías para llenar todas las casillas.' };
   const fixed = categories.filter(item => item.fixed).length;
-  if (mode === 'fixed' && (fixed < 3 || fixed > 12)) return { error: 'Marca de 3 a 12 categorías para el modo fijo.' };
-  if (mode === 'mixed' && (fixed === 0 || fixed >= cells)) return { error: 'Marca al menos una categoría fija y deja espacio para el sorteo.' };
+  if (mode === 'fixed' && fixed < 3) return { error: 'Elige al menos tres categorías fijas.' };
+  if (mode === 'mixed' && fixed > cells) return { error: 'El número de casillas debe incluir todas las categorías fijas.' };
   if (!Object.hasOwn(PENALTIES, penalty) || !Array.isArray(roulette) || !roulette.every(kind => ['truth', 'forfeit', 'shot', 'custom'].includes(kind)) ||
     !Array.isArray(custom) || custom.length > 20 || custom.some(text => typeof text !== 'string' || !text.trim() || text.length > 180)) {
     return { error: 'Revisa las opciones del último lugar. Puedes guardar hasta 20 consignas de 180 caracteres.' };
@@ -77,6 +77,8 @@ export function validateConfig(input) {
 }
 
 export const majorityNeeded = count => Math.floor(count / 2) + 1;
+export const hasAnswer = value => /\p{L}[^\p{L}]*\p{L}/u.test(value);
+export const vetoCount = row => Object.values(row.votes).filter(vote => vote === false).length;
 
 export function drawCategories(config, used, random = Math.random) {
   if (config.mode === 'fixed') return { categories: config.categories.filter(item => item.fixed).map(item => item.name), used };
@@ -94,8 +96,7 @@ export function drawCategories(config, used, random = Math.random) {
     picked.push(name);
     cycle.push(normalize(name));
   }
-  const chosen = new Set([...fixed.map(item => item.name), ...picked]);
-  return { categories: config.categories.map(item => item.name).filter(name => chosen.has(name)), used: cycle };
+  return { categories: [...fixed.map(item => item.name), ...picked], used: cycle };
 }
 
 export function reviewRows(players, drafts, index, letter) {
@@ -104,8 +105,9 @@ export function reviewRows(players, drafts, index, letter) {
   for (const { id } of players) {
     const text = drafts[id]?.answers[index] || '';
     const key = normalize(text);
-    if (!key.startsWith(letter.toLocaleLowerCase('es'))) {
-      zero.push({ id, text });
+    const reason = !text.trim() ? 'empty' : !hasAnswer(key) ? 'short' : !key.startsWith(letter.toLocaleLowerCase('es')) ? 'initial' : null;
+    if (reason) {
+      zero.push({ id, text, reason });
       continue;
     }
     const entry = { id, text, key };
@@ -114,15 +116,12 @@ export function reviewRows(players, drafts, index, letter) {
     if (match) match.entries.push(entry);
     else rows.push({ id, entries: [entry], votes: {} });
   }
-  return { rows, zero };
+  return { rows, zero, votesNeeded: majorityNeeded(players.length) };
 }
 
 export function scoreCategory(review) {
-  const isRejected = row => {
-    const votes = Object.values(row.votes);
-    return votes.filter(vote => vote === false).length > votes.length / 2;
-  };
-  const rejected = review.rows.filter(isRejected);
+  const voters = review.rows.reduce((count, row) => count + row.entries.length, review.zero.length);
+  const rejected = review.rows.filter(row => vetoCount(row) >= (review.votesNeeded ?? majorityNeeded(voters)));
   const bonus = 50 * (review.zero.length + rejected.reduce((count, row) => count + row.entries.length, 0));
   return [
     ...review.rows.flatMap(row => row.entries.map(({ id, text }) => ({
