@@ -155,8 +155,10 @@
 .breakdown li b { text-align: right; flex: none; }
 .stageActions { justify-content: flex-end; }
 
-.editorTheme { --default-font-family: var(--font-body); }
+.editorTheme { --default-font-family: var(--font-body); max-width: 100%; min-width: 0; }
 .editor, .editorPane, .editorGroup { display: grid; gap: 12px; min-width: 0; }
+.editor, .editorPane, .suggestions { grid-template-columns: minmax(0, 1fr); }
+.editor :global(.rt-TabsRoot) { min-width: 0; }
 .editorPane { padding-block: 11px 2px; }
 .editor label { display: grid; gap: 5px; min-width: 0; color: var(--b-muted); font-size: .81rem; font-weight: 600; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
@@ -184,8 +186,10 @@
 .category .button { padding-inline: 7px; flex: none; }
 .suggestions { display: grid; gap: 9px; padding: 10px; border: 1px solid var(--b-line); border-radius: 10px; }
 .suggestions h3 { font: 600 1.55rem/1 var(--font-card), Georgia, serif; }
+.suggestions :global(.rt-SegmentedControlRoot) { width: 100%; min-width: 0; grid-auto-columns: minmax(0, 1fr); }
+.suggestions :global(.rt-SegmentedControlItem) { min-width: 0; }
 .suggestionGrid { display: flex; flex-wrap: wrap; gap: 6px; }
-.suggestionGrid .button { min-height: 35px; padding: 6px 8px; font-size: .73rem; }
+.suggestionGrid .button { max-width: 100%; min-height: 35px; padding: 6px 8px; font-size: .73rem; overflow-wrap: anywhere; }
 .lobbyCard { display: grid; gap: 9px; padding: 14px; border: 1px solid #dba6b36f; border-radius: 13px; color: #fff3e9; background: linear-gradient(120deg, #4a2438, #261724 74%); }
 .lobbyCard h2 { font: 600 2.6rem/.92 var(--font-card), Georgia, serif; }
 .lobbyCard p { display: flex; flex-wrap: wrap; gap: 6px 14px; color: #f2c6bc; font-size: .8rem; }
@@ -208,6 +212,7 @@
   .letter strong { width: 42px; font-size: 2rem; }
   .fields { gap: 6px; }
   .editor :is(input, select) { padding-inline: 7px; }
+  .suggestions :global(.rt-SegmentedControlItemLabel) { padding-inline: 4px; font-size: .73rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .room *, .editor * { transition-duration: 0s !important; }
