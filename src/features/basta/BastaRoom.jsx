@@ -10,7 +10,7 @@ import { currentIdentity } from '@/features/game/client/session';
 import { CardStage } from '@/features/game/components/table/CardStage';
 import { LEVEL_THEME } from '@/features/game/content/modes';
 import { BastaSettings } from './ConfigEditor';
-import { CardChoice, Clock, LetterDraw, PenaltyWheel, ReviewStatus, Scores, useClock } from './RoundVisuals';
+import { CardChoice, Clock, LetterDraw, PenaltyWheel, ReviewStatus, RoundClosed, RoundRanking, Scores, useClock } from './RoundVisuals';
 import { hasAnswer, majorityNeeded, normalize, PENALTIES, vetoCount } from './rules';
 import { Button, Progress } from './ui';
 import styles from './basta.module.css';
@@ -18,6 +18,7 @@ import styles from './basta.module.css';
 function Writing({ game, push, myId, send, busy }) {
   const { basta: b, id } = game;
   const now = useClock();
+  const reduced = useReducedMotion();
   const [answers, setAnswers] = useState(null);
   const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState('');
@@ -77,8 +78,10 @@ function Writing({ game, push, myId, send, busy }) {
   const filled = completed === b.categories.length;
   const fixed = b.config.mode === 'random' ? new Set() : new Set(b.config.categories.filter(item => item.fixed).map(item => item.name));
   return <>
-    <div className={styles.letterBoard}>
-      <div className={styles.letter}><strong>{b.letter}</strong><div><span>Letra de la ronda</span><b>{completed} / {b.categories.length} casillas</b></div></div>
+    <div className={styles.letterBoard} data-urgent={b.endsAt - now <= 5000}>
+      <div className={styles.letter}><motion.strong initial={reduced ? false : { scale: .8, opacity: .4 }}
+        animate={{ scale: 1, opacity: 1 }} transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 24 }}>
+        {b.letter}</motion.strong><div><span>Letra de la ronda</span><b>{completed} / {b.categories.length} casillas</b></div></div>
       <Clock deadline={b.endsAt} now={now} />
       <Progress value={100 * (b.endsAt - now) / (b.endsAt - b.startsAt)} aria-label="Tiempo restante de la ronda" />
     </div>
@@ -245,6 +248,9 @@ export default function BastaRoom({ game, push }) {
   const reduced = useReducedMotion();
   const { basta: b, id } = game;
   const player = game.players.find(item => item.id === myId);
+  const caller = game.players.find(item => item.id === b.closedBy);
+  const closeReason = !b.closedBy ? 'Se acabó el tiempo.' : b.config.stopRule === 'majority'
+    ? 'La mayoría entregó su hoja.' : caller ? caller.name + ' cantó ¡Basta!' : 'La ronda se cerró.';
   useWakeLock(true);
 
   useEffect(() => {
@@ -294,10 +300,12 @@ export default function BastaRoom({ game, push }) {
       {myId === null && <p role="status">Conectando con la mesa…</p>}
       {myId !== null && (!player || b.phase === 'lobby') && <Button variant="outline" asChild><Link href={'/lobby/' + id}><LuArrowLeft /> Volver a la sala</Link></Button>}
       {player && <motion.div key={b.phase + ':' + (b.review?.index ?? b.number)} className={styles.stage}
-        initial={reduced ? false : { opacity: 0, transform: 'translateY(9px)' }}
-        animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: .26, ease: [0.23, 1, .32, 1] }}>
+        initial={reduced ? false : { opacity: 0, y: b.phase === 'closed' ? 0 : 10 }}
+        animate={{ opacity: 1, y: 0 }} transition={{ duration: reduced ? 0 : .24, ease: [0.23, 1, .32, 1] }}>
         {b.phase === 'writing' && <Writing game={game} push={push} myId={myId} send={send} busy={busy} />}
+        {b.phase === 'closed' && <RoundClosed reason={closeReason} />}
         {b.phase === 'review' && <Review game={game} myId={myId} send={send} busy={busy} />}
+        {b.phase === 'ranking' && <RoundRanking game={game} />}
         {['interlude', 'between', 'finished'].includes(b.phase) && <RoundBreak game={game} player={player} push={push} send={send} busy={busy} />}
       </motion.div>}
       {error && <p className="night-error" role="alert">{error}</p>}

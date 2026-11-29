@@ -43,6 +43,8 @@ assert.deepEqual(first.categories, ['Fija', 'A', 'B']);
 assert.deepEqual(drawCategories(categoryConfig, first.used, () => 0).categories, ['Fija', 'C', 'D']);
 const allRandom = { ...DEFAULT_CONFIG, categories: DEFAULT_CONFIG.categories.map(item => ({ ...item, fixed: false })) };
 assert.ok(validateConfig(allRandom).config);
+for (const seconds of [1, 420]) assert.equal(validateConfig({ ...DEFAULT_CONFIG, seconds }).config.seconds, seconds);
+assert.ok(validateConfig({ ...DEFAULT_CONFIG, seconds: 421 }).error);
 const allFixed = { ...DEFAULT_CONFIG, categories: DEFAULT_CONFIG.categories.map(item => ({ ...item, fixed: true })) };
 assert.equal(drawCategories(validateConfig(allFixed).config, []).categories.length, 12);
 const short = reviewRows([{ id: 'a' }], { a: { answers: ['P'] } }, 0, 'P');
@@ -101,6 +103,10 @@ assert.equal((await write(2, 'bastaStop', 6, words[2])).status, 409);
 const stop = await Promise.all([write(0, 'bastaStop', 6, words[0]), write(1, 'bastaStop', 6, words[1])]);
 assert.deepEqual(stop.map(item => item.status).sort(), [200, 409]);
 current = stop.find(item => item.status === 200).data.basta;
+assert.equal(current.phase, 'closed');
+assert.equal(current.review, null);
+assert.ok(!JSON.stringify(current).includes(words[0][0]));
+current = await waitForStage(clients[0], path, current, 'review');
 assert.equal(current.review.rows[0].entries.length, 2);
 const reject = current.review.rows.find(row => row.entries[0].id === ids[4]);
 const ballot = { roundId: current.roundId, ballot: current.review.ballot, rowId: reject.id };
@@ -122,12 +128,16 @@ while (current.phase === 'review') {
   }
   current = response.data.basta;
 }
-assert.equal(current.phase, 'interlude');
+assert.equal(current.phase, 'ranking');
+assert.equal(current.interlude.endsAt, null);
 const animal = Object.fromEntries(current.results[0].entries.map(item => [item.id, item.base + item.bonus]));
 assert.deepEqual(ids.map(id => animal[id]), [150, 150, 200, 0, 0]);
 assert.ok([ids[3], ids[4]].includes(current.interlude.playerId));
 const selected = ids.indexOf(current.interlude.playerId);
 const roundId = current.roundId;
+assert.equal((await post(selected, 'bastaSpin', { roundId })).status, 409);
+current = await waitForStage(clients[selected], path, current, 'interlude');
+assert.ok(current.interlude.endsAt - Date.now() > 110_000);
 assert.equal((await post(0, 'bastaSpin', { roundId })).status, 409);
 response = await post(selected, 'bastaSpin', { roundId });
 assert.equal(response.data.basta.interlude.kind, 'custom');
@@ -147,7 +157,7 @@ assert.equal(current.history[0].results[2].category, 'Lugar');
 await delay(Math.max(0, current.startsAt - Date.now() + 20));
 const secondWords = current.letter === 'P' ? ['Pantera', 'Paula', 'Puebla'] : ['Mono', 'María', 'Mérida'];
 response = await write(0, 'bastaStop', 1, secondWords);
-current = response.data.basta;
+current = await waitForStage(clients[0], path, response.data.basta, 'review');
 while (current.phase === 'review') {
   const ballot = current.review.ballot;
   for (let i = 0; i < clients.length; i++) {
@@ -156,6 +166,8 @@ while (current.phase === 'review') {
   }
   current = response.data.basta;
 }
+assert.equal(current.phase, 'ranking');
+current = await waitForStage(clients[0], path, current, 'interlude');
 const last = ids.indexOf(current.interlude.playerId);
 assert.notEqual(last, 0);
 assert.equal((await post(0, 'bastaDraw', { roundId: current.roundId, type: 'truth' })).status, 409);
@@ -171,6 +183,14 @@ assert.deepEqual(response.data.basta.history, []);
 assert.deepEqual(response.data.basta.scores, {});
 assert.deepEqual(response.data.playedCards, []);
 
+async function waitForStage(client, path, current, expected) {
+  assert.ok(current.stageEndsAt > current.stageStartsAt);
+  await delay(Math.max(0, current.stageEndsAt - Date.now() + 50));
+  const next = (await client(path)).data.basta;
+  assert.equal(next.phase, expected);
+  return next;
+}
+
 async function testStopRule(stopRule) {
   const players = [browser(), browser(), browser()];
   const room = await players[0]('/api/game', { mode: 'basta' });
@@ -180,11 +200,12 @@ async function testStopRule(stopRule) {
     const joined = await action(index, 'join', { player: { name } });
     assert.equal(joined.status, 200);
   }
+  const seconds = stopRule === 'timer' ? 3 : 420;
   assert.equal((await action(0, 'bastaConfigure', {
-    configRevision: 0, config: { ...configured, stopRule, rounds: 1, letters: 'P' },
+    configRevision: 0, config: { ...configured, seconds, stopRule, rounds: 1, letters: 'P' },
   })).status, 200);
   const started = (await action(0, 'bastaStart')).data.basta;
-  assert.equal(started.endsAt - started.startsAt, 20_000);
+  assert.equal(started.endsAt - started.startsAt, seconds * 1000);
   await delay(Math.max(0, started.startsAt - Date.now() + 25));
   const draft = { roundId: started.roundId, sequence: 1, answers: ['Perro', 'Paula', 'Puebla'] };
   assert.equal((await action(0, 'bastaSave', draft)).status, 200);
@@ -193,8 +214,9 @@ async function testStopRule(stopRule) {
     assert.equal(first.status, 409);
     assert.equal((await players[0](address)).data.basta.phase, 'writing');
     await delay(Math.max(0, started.endsAt - Date.now() + 50));
-    const timed = (await players[0](address)).data.basta;
-    assert.equal(timed.phase, 'review');
+    const closed = (await players[0](address)).data.basta;
+    assert.equal(closed.phase, 'closed');
+    const timed = await waitForStage(players[0], address, closed, 'review');
     assert.equal(timed.closedBy, null);
     assert.equal(timed.review.rows[0].entries[0].text, 'Perro');
     return;
@@ -205,7 +227,7 @@ async function testStopRule(stopRule) {
   assert.equal(duplicate.data.basta.stopVotes.length, 1);
   assert.equal((await action(0, 'bastaRestore', draft)).data.answers[0], 'Perro');
   const majority = await action(1, 'bastaStop', draft);
-  assert.equal(majority.data.basta.phase, 'review');
+  assert.equal(majority.data.basta.phase, 'closed');
   assert.equal(majority.data.basta.stopVotes.length, 2);
 }
 
@@ -244,5 +266,5 @@ try {
 }
 
 console.log('PASS: categorías, privacidad GET/SSE, recuperación, cierre concurrente, votos, bonos, ruleta, mazo y revancha.');
-console.log('PASS: cierre por mayoría o por reloj, voto único, hoja bloqueada y duración configurada.');
+console.log('PASS: cierre animado, clasificación antes del castigo, voto único, hoja bloqueada y duración de 1 a 420 s.');
 console.log('PASS: sala clásica, lecturas concurrentes y eventos SSE entre servidores.');

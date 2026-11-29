@@ -6,7 +6,7 @@ import { LuBookmark, LuDice5, LuPlus, LuSettings2, LuTrash2 } from 'react-icons/
 import { Sheet } from '@/shared/ui/Drawer';
 import { act } from '@/features/game/client/useGameStream';
 import { LEVEL_THEME } from '@/features/game/content/modes';
-import { LETTERS, normalize, PACKS, PENALTIES, STOP_RULES, validateConfig } from './rules';
+import { LETTERS, MAX_ROUND_SECONDS, MIN_ROUND_SECONDS, normalize, PACKS, PENALTIES, STOP_RULES, validateConfig } from './rules';
 import { Button, Switch } from './ui';
 import styles from './basta.module.css';
 
@@ -115,7 +115,7 @@ function ConfigEditor({ config, onSave, between }) {
           <Tabs.Content value="game" className={styles.editorPane}>
             <div className={styles.fields}>
               <label>Rondas<input type="number" min="1" max="12" value={draft.rounds || ''} disabled={between} onChange={e => set('rounds', Number(e.target.value))} /></label>
-              <label>Segundos por ronda<input type="number" min="20" max="120" value={draft.seconds || ''} onChange={e => set('seconds', Number(e.target.value))} /></label>
+              <label>Segundos por ronda<input type="number" min={MIN_ROUND_SECONDS} max={MAX_ROUND_SECONDS} value={draft.seconds || ''} onChange={e => set('seconds', Number(e.target.value))} /></label>
               <label>Cierre de ronda<select aria-label="Cierre de ronda" value={draft.stopRule} onChange={e => set('stopRule', e.target.value)}>
                 {Object.entries(STOP_RULES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               </select></label>

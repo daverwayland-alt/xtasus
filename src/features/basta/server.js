@@ -3,6 +3,8 @@ import { DEFAULT_CONFIG, PRIZES, drawCategories, hasAnswer, majorityNeeded, revi
 
 const REVIEW_MS = 10_000;
 const INTERLUDE_MS = 120_000;
+const CLOSE_MS = 2400;
+const RANKING_MS = 8000;
 const timers = globalThis.xtasisBastaTimers ??= new Map();
 const pick = items => items[Math.floor(Math.random() * items.length)];
 
@@ -10,7 +12,7 @@ export function initialBasta(config = DEFAULT_CONFIG) {
   return {
     config, revision: 0, configRevision: 0, phase: 'lobby', number: 0, roundId: null,
     letter: '', lettersUsed: [], categories: [], categoryCycle: [],
-    startsAt: null, endsAt: null, progress: {}, stopVotes: [], review: null, results: [],
+    startsAt: null, endsAt: null, stageStartsAt: null, stageEndsAt: null, progress: {}, stopVotes: [], review: null, results: [],
     scores: {}, history: [], interlude: null,
   };
 }
@@ -31,7 +33,7 @@ function startRound(basta, now) {
   return {
     ...basta, phase: 'writing', number: basta.number + 1, roundId: crypto.randomUUID(),
     letter, lettersUsed: [...basta.lettersUsed, letter], categories, categoryCycle: used, drawLetters: letters,
-    startsAt, endsAt: startsAt + config.seconds * 1000, progress: {}, stopVotes: [],
+    startsAt, endsAt: startsAt + config.seconds * 1000, stageStartsAt: null, stageEndsAt: null, progress: {}, stopVotes: [],
     review: null, results: [], interlude: null, closedBy: null,
   };
 }
@@ -46,7 +48,7 @@ function beginReview(game, index, now) {
 }
 
 function closeWriting(game, playerId, now) {
-  return { ...game.basta, phase: 'review', closedBy: playerId, review: beginReview(game, 0, now) };
+  return { ...game.basta, phase: 'closed', closedBy: playerId, stageStartsAt: now, stageEndsAt: now + CLOSE_MS };
 }
 
 function finishCategory(game, now) {
@@ -69,9 +71,9 @@ function finishCategory(game, now) {
   const kind = penalty === 'roulette' ? null : penalty;
   const task = kind && kind !== 'truth' ? pick(kind === 'custom' ? custom : PRIZES[kind]) : null;
   return {
-    ...basta, phase: 'interlude', review: null, results, scores,
+    ...basta, phase: 'ranking', stageStartsAt: now, stageEndsAt: now + RANKING_MS, review: null, results, scores,
     history: [...basta.history, { number: basta.number, letter: basta.letter, results, scores: roundScores, playerId }],
-    interlude: { playerId, tied, kind, task, roulette: penalty === 'roulette' ? roulette : null, card: null, outcome: null, endsAt: now + INTERLUDE_MS },
+    interlude: { playerId, tied, kind, task, roulette: penalty === 'roulette' ? roulette : null, card: null, outcome: null, endsAt: null },
   };
 }
 
@@ -86,7 +88,13 @@ export function advanceBasta(game, now = Date.now()) {
   const b = game?.basta;
   if (!b) return null;
   if (b.phase === 'writing' && now >= b.endsAt) return closeWriting(game, null, now);
+  if (b.phase === 'closed' && now >= b.stageEndsAt) {
+    return { ...b, phase: 'review', stageStartsAt: null, stageEndsAt: null, review: beginReview(game, 0, now) };
+  }
   if (b.phase === 'review' && now >= b.review.endsAt) return finishCategory(game, now);
+  if (b.phase === 'ranking' && now >= b.stageEndsAt) {
+    return { ...b, phase: 'interlude', stageStartsAt: null, stageEndsAt: null, interlude: { ...b.interlude, endsAt: now + INTERLUDE_MS } };
+  }
   if (b.phase === 'interlude' && now >= b.interlude.endsAt) return finishInterlude(b, 'timeout');
   return null;
 }
@@ -102,10 +110,10 @@ export function commitBasta(game, next, updates, getGame, updateGame, schedule =
   const saved = updateGame(game.id, {
     ...updates,
     basta: { ...next, revision: game.basta.revision + 1 },
-    ...(next.phase !== 'writing' && next.phase !== 'review' ? { bastaDrafts: {} } : {}),
+    ...(!['writing', 'closed', 'review'].includes(next.phase) ? { bastaDrafts: {} } : {}),
   });
   if (!schedule) return saved;
-  const deadline = next.phase === 'writing' ? next.endsAt : next.review?.endsAt ?? next.interlude?.endsAt;
+  const deadline = next.phase === 'writing' ? next.endsAt : next.stageEndsAt ?? next.review?.endsAt ?? next.interlude?.endsAt;
   if (timers.get(game.id)?.deadline !== deadline) {
     clearTimeout(timers.get(game.id)?.timer);
     timers.delete(game.id);

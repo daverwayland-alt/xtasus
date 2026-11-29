@@ -1,4 +1,6 @@
 export const LETTERS = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ';
+export const MIN_ROUND_SECONDS = 1;
+export const MAX_ROUND_SECONDS = 420;
 export const STOP_RULES = {
   first: 'Primer ¡Basta!',
   majority: '¡Basta! por mayoría',
@@ -44,8 +46,8 @@ export function similarity(a, b) {
 export function validateConfig(input) {
   const { rounds, seconds, stopRule = DEFAULT_CONFIG.stopRule, cells, mode, level, penalty, roulette, custom } = input || {};
   const inRange = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
-  if (!inRange(rounds, 1, 12) || !inRange(seconds, 20, 120) || !inRange(cells, 3, 60) || !inRange(level, 1, 3)) {
-    return { error: 'Elige de 1 a 12 rondas, de 20 a 120 segundos y al menos 3 casillas.' };
+  if (!inRange(rounds, 1, 12) || !inRange(seconds, MIN_ROUND_SECONDS, MAX_ROUND_SECONDS) || !inRange(cells, 3, 60) || !inRange(level, 1, 3)) {
+    return { error: 'Elige de 1 a 12 rondas, de 1 a 420 segundos y al menos 3 casillas.' };
   }
   if (typeof stopRule !== 'string' || !Object.hasOwn(STOP_RULES, stopRule)) return { error: 'Elige una condición de cierre válida.' };
   const letters = [...new Set(typeof input.letters === 'string' ? input.letters : '')].filter(letter => LETTERS.includes(letter)).join('');

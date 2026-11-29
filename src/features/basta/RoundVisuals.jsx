@@ -62,25 +62,65 @@ export function LetterDraw({ letters, letter, startsAt, now }) {
   </section>;
 }
 
-export function Scores({ players, score, title, final }) {
+export function RoundClosed({ reason }) {
+  const reduced = useReducedMotion();
+  return <section className={styles.closing} aria-labelledby="basta-round-closed">
+    <div className={styles.closingOrnament} aria-hidden="true">
+      {[0, 1].map(index => <motion.div key={index} className={styles.closingHalo}
+        initial={reduced ? false : { opacity: .18, scale: .5 }}
+        animate={reduced ? { opacity: .42, scale: 1 } : { opacity: [.18, .9, .45], scale: [ .5, 1.07, 1 ] }}
+        transition={{ delay: reduced ? 0 : index * .1, duration: reduced ? 0 : .8, ease: 'easeOut' }} />)}
+      <motion.div className={styles.closingShine} initial={false}
+        animate={reduced ? { opacity: 0 } : { x: ['-95%', '95%'], opacity: [0, .85, 0] }}
+        transition={{ duration: reduced ? 0 : .85, delay: reduced ? 0 : .2, ease: 'easeOut' }} />
+    </div>
+    <motion.div className={styles.closingTitle}
+      initial={reduced ? false : { opacity: 0, y: 18, scale: .8, rotate: -6 }}
+      animate={{ opacity: 1, y: 0, scale: 1, rotate: -3 }}
+      transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 280, damping: 19 }}>
+      <LuSparkles aria-hidden="true" /><h2 id="basta-round-closed">¡BASTA!!</h2><LuSparkles aria-hidden="true" />
+    </motion.div>
+    <motion.p role="status" initial={reduced ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }} transition={{ duration: reduced ? 0 : .28, delay: reduced ? 0 : .18 }}>{reason}</motion.p>
+  </section>;
+}
+
+export function RoundRanking({ game }) {
+  const b = game.basta;
+  const round = b.history.at(-1);
+  const now = useClock();
+  return <section className={styles.roundRanking} aria-labelledby="basta-ranking-title">
+    <header className={styles.stageHead}>
+      <div><p className={styles.kicker}>Ronda {round.number} · Letra {round.letter}</p>
+        <h2 id="basta-ranking-title">Posiciones de la ronda</h2></div>
+      <div className={styles.rankingClock}>
+        <span>El turno empieza en</span><Clock deadline={b.stageEndsAt} now={now} urgentAt={3} />
+      </div>
+    </header>
+    <Progress value={100 * (b.stageEndsAt - now) / (b.stageEndsAt - b.stageStartsAt)} aria-label="Tiempo antes del reto" />
+    <Scores players={game.players} score={round.scores} ranking />
+  </section>;
+}
+
+export function Scores({ players, score, title, final, ranking }) {
   const ordered = [...players].sort((a, b) => (score[b.id] || 0) - (score[a.id] || 0));
   const best = Math.max(1, ...(Object.values(score)));
   const reduced = useReducedMotion();
-  return <section className={styles.score} data-final={final}>
-    <h2>{final && <LuCrown />} {title}</h2>
+  return <div className={styles.score} data-final={final} data-ranking={ranking}>
+    {title && <h2>{final && <LuCrown />} {title}</h2>}
     <ol>{ordered.map((player, index) => {
       const points = score[player.id] || 0;
       const place = ordered.findIndex(item => (score[item.id] || 0) === points) + 1;
-      return <motion.li key={player.id} initial={reduced ? false : { opacity: 0, transform: 'translateX(-8px)' }}
-        animate={{ opacity: 1, transform: 'translateX(0px)' }} transition={{ delay: reduced ? 0 : index * .045, duration: .24 }}>
-        <span className={styles.rank}>{place}</span>
+      return <motion.li key={player.id} data-rank={place} initial={reduced ? false : { opacity: 0, y: ranking ? 14 : 5 }}
+        animate={{ opacity: 1, y: 0 }} transition={{ delay: reduced ? 0 : Math.min(index, 6) * .055, duration: reduced ? 0 : .28, ease: 'easeOut' }}>
+        <span className={styles.rank} aria-label={'Lugar ' + place}>{ranking && place === 1 && <LuCrown aria-hidden="true" />}{place}{ranking && '°'}</span>
         <span className={styles.scoreName}>{player.name}
           <Progress value={points / best * 100} aria-label={'Progreso de ' + player.name} />
         </span>
         <strong>{points.toLocaleString('es-MX')} <small>pts</small></strong>
       </motion.li>;
     })}</ol>
-  </section>;
+  </div>;
 }
 
 export function PenaltyWheel({ options, kind, mine, busy, spin }) {
@@ -104,17 +144,26 @@ export function PenaltyWheel({ options, kind, mine, busy, spin }) {
 }
 
 export function CardChoice({ mine, busy, choose }) {
+  const reduced = useReducedMotion();
   return <div className={styles.cardChoices} aria-label="Elegir entre Verdad y Reto">
-    {[['truth', 'Verdad', LuHeart], ['dare', 'Reto', LuFlame]].map(([type, title, Icon]) =>
-      <div key={type} className={styles.choiceFrame} data-kind={type}>
+    {[['truth', 'Verdad', LuHeart], ['dare', 'Reto', LuFlame]].map(([type, title, Icon], index) =>
+      <motion.div key={type} className={styles.choiceFrame} data-kind={type}
+        initial={reduced ? false : { opacity: 0, x: index ? -24 : 24, y: 14, rotate: 0 }}
+        animate={{ opacity: 1, x: 0, y: 0, rotate: index ? 5 : -5 }}
+        transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 290, damping: 22, delay: .08 + index * .09 }}>
         {mine ? <Button variant="outline" className={styles.choiceCard} aria-label={title} disabled={busy} onClick={() => choose(type)}>
           <Icon aria-hidden="true" /><strong>{title}</strong><span>Sacar carta</span>
         </Button> : <div className={styles.choiceCard}><Icon aria-hidden="true" /><strong>{title}</strong></div>}
-      </div>)}
+      </motion.div>)}
   </div>;
 }
 
 export function ReviewStatus({ rejected, children }) {
   const Icon = rejected ? LuFlame : LuCheck;
-  return <span className={styles.verdict} data-rejected={rejected}><Icon aria-hidden="true" />{children}</span>;
+  const reduced = useReducedMotion();
+  return <motion.span key={String(rejected)} className={styles.verdict} data-rejected={rejected}
+    initial={reduced ? false : { opacity: .4, scale: .92 }}
+    animate={{ opacity: 1, scale: 1 }} transition={{ duration: reduced ? 0 : .2, ease: 'easeOut' }}>
+    <Icon aria-hidden="true" />{children}
+  </motion.span>;
 }
