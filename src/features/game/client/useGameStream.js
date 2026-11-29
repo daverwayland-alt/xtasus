@@ -24,6 +24,7 @@ export function useGameStream(gameId, { onGone } = {}) {
    */
   const apply = useCallback(data => {
     setGame(prev => {
+      if (prev && prev.id === data.id && prev.updatedAt > data.updatedAt) return prev;
       if (prev?.basta && data.basta && prev.id === data.id &&
         (prev.basta.revision > data.basta.revision || prev.contentRevision > data.contentRevision)) return prev;
       return JSON.stringify(prev) === JSON.stringify(data) ? prev : data;

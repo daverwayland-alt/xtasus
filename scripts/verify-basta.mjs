@@ -3,11 +3,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { drawCategories, normalize, reviewRows, scoreCategory } from '../src/features/basta/rules.js';
 
 const base = process.env.XTASIS_QA_URL || 'http://localhost:3000';
+const peer = process.env.XTASIS_QA_PEER_URL || base;
 
-function browser() {
+function browser(origin = base) {
   const cookies = new Map();
   return async (path, body) => {
-    const response = await fetch(base + path, {
+    const response = await fetch(origin + path, {
       method: body ? 'POST' : 'GET',
       headers: {
         cookie: [...cookies].map(([name, value]) => name + '=' + value).join('; '),
@@ -39,7 +40,7 @@ const first = drawCategories(categoryConfig, [], () => 0);
 assert.deepEqual(first.categories, ['Fija', 'A', 'B']);
 assert.deepEqual(drawCategories(categoryConfig, first.used, () => 0).categories, ['Fija', 'C', 'D']);
 
-const clients = Array.from({ length: 5 }, browser);
+const clients = Array.from({ length: 5 }, (_, index) => browser(index % 2 ? peer : base));
 const names = ['Ana', 'Luis', 'Sofía', 'Diego', 'Carla'];
 const created = await clients[0]('/api/game', { mode: 'basta' });
 assert.equal(created.status, 201);
@@ -79,7 +80,7 @@ assert.ok(!Object.hasOwn(live.data, 'bastaDrafts'));
 assert.ok(!publicData.includes(words[0][0]));
 const stream = new AbortController();
 try {
-  const res = await fetch(base + path + '/stream', { signal: stream.signal });
+  const res = await fetch(peer + path + '/stream', { signal: stream.signal });
   const reader = res.body.getReader();
   const firstEvent = new TextDecoder().decode((await reader.read()).value);
   assert.ok(!firstEvent.includes(words[0][0]));
@@ -195,5 +196,39 @@ async function testStopRule(stopRule) {
 }
 
 await Promise.all([testStopRule('timer'), testStopRule('majority')]);
+
+const host = browser(base);
+const guest = browser(peer);
+const classic = await host('/api/game', { mode: 'cards' });
+assert.equal(classic.status, 201);
+const classicPath = '/api/game/' + classic.data.id;
+assert.equal((await host(classicPath, { action: 'join', player: { name: 'Anfitrión QA' } })).status, 200);
+const classicStream = new AbortController();
+const streamTimeout = setTimeout(() => classicStream.abort(), 10_000);
+try {
+  const response = await fetch(peer + classicPath + '/stream', { signal: classicStream.signal });
+  assert.equal(response.status, 200);
+  const reader = response.body.getReader();
+  const decode = new TextDecoder();
+  assert.ok(decode.decode((await reader.read()).value).includes('Anfitrión QA'));
+  assert.equal((await guest(classicPath, { action: 'join', player: { name: 'Invitado QA' } })).status, 200);
+  let seenGuest = false;
+  while (!seenGuest) {
+    const frame = await reader.read();
+    assert.equal(frame.done, false);
+    seenGuest = decode.decode(frame.value, { stream: true }).includes('Invitado QA');
+  }
+  const reads = await Promise.all(Array.from({ length: 12 }, (_, i) => (i % 2 ? guest : host)(classicPath)));
+  for (const read of reads) {
+    assert.equal(read.status, 200);
+    assert.equal(read.data.players.length, 2);
+    assert.ok(!Object.hasOwn(read.data, 'ownerToken'));
+  }
+} finally {
+  clearTimeout(streamTimeout);
+  classicStream.abort();
+}
+
 console.log('PASS: categorías, privacidad GET/SSE, recuperación, cierre concurrente, votos, bonos, ruleta, mazo y revancha.');
 console.log('PASS: cierre por mayoría o por reloj, voto único, hoja bloqueada y duración configurada.');
+console.log('PASS: sala clásica, lecturas concurrentes y eventos SSE entre servidores.');

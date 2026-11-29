@@ -47,7 +47,7 @@ const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sin 0/O/1/I para evitar con
  * Sin parámetros.
  * @returns {string} Código de cuatro caracteres.
  */
-const newId = () => {
+export const newId = () => {
   let id = '';
   for (let i = 0; i < 4; i++) id += CHARS.charAt(Math.floor(Math.random() * CHARS.length));
   return id;
@@ -78,12 +78,8 @@ function sweep() {
  * @param {string} ownerToken Credencial privada del navegador que creó la sala.
  * @returns {object} Estado inicial de la sala registrada.
  */
-export const createGame = (contentConfig = {}, ownerToken, basta) => {
-  sweep();
-  let id = newId();
-  while (g.xtasisGames[id]) id = newId();
-
-  const state = {
+export function buildRoom(id, contentConfig, basta) {
+  return {
     id,
     status: 'lobby',
     ...(basta ? { basta } : {}),
@@ -152,7 +148,13 @@ export const createGame = (contentConfig = {}, ownerToken, basta) => {
 
     updatedAt: Date.now(),
   };
+}
 
+export const createGame = (contentConfig = {}, ownerToken, basta) => {
+  sweep();
+  let id = newId();
+  while (g.xtasisGames[id]) id = newId();
+  const state = buildRoom(id, contentConfig, basta);
   g.xtasisGames[id] = state;
   if (ownerToken) contentOwners.set(id, ownerToken);
   return state;
@@ -204,8 +206,7 @@ export const updateGame = (id, updates) => {
  * @param {object} player Registro del participante.
  * @returns {(object|null)} Estado actualizado con el participante o null si la sala no existe.
  */
-export const joinGame = (gameId, player) => {
-  const game = getGame(gameId);
+export function addPlayer(game, player) {
   if (!game) return null;
   if (game.status !== 'lobby') return { error: 'La partida ya empezó.' };
   if (game.players.length >= 8) return { error: 'La sala está llena (máx. 8).' };
@@ -221,10 +222,15 @@ export const joinGame = (gameId, player) => {
     isHost: game.players.length === 0,
   };
 
-  game.players.push(newPlayer);
-  game.playerLives = initPlayerLives(game.players);
-  game.revanchaUsed = { ...game.revanchaUsed, [newPlayer.id]: false };
-  game.updatedAt = Date.now();
-  notify(gameId);
-  return { game, player: newPlayer };
+  const players = [...game.players, newPlayer];
+  return {
+    player: newPlayer,
+    updates: { players, playerLives: initPlayerLives(players), revanchaUsed: { ...game.revanchaUsed, [newPlayer.id]: false } },
+  };
+}
+
+export const joinGame = (gameId, input) => {
+  const result = addPlayer(getGame(gameId), input);
+  if (!result || result.error) return result;
+  return { game: updateGame(gameId, result.updates), player: result.player };
 };

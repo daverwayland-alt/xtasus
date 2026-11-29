@@ -90,19 +90,20 @@ export function advanceBasta(game, now = Date.now()) {
   return null;
 }
 
-export function syncBasta(gameId, getGame, updateGame) {
+export function syncBasta(gameId, getGame, updateGame, schedule = true) {
   const game = getGame(gameId);
   const next = advanceBasta(game);
-  if (next) return commitBasta(game, next, {}, getGame, updateGame);
+  if (next) return commitBasta(game, next, {}, getGame, updateGame, schedule);
   return game;
 }
 
-export function commitBasta(game, next, updates, getGame, updateGame) {
+export function commitBasta(game, next, updates, getGame, updateGame, schedule = true) {
   const saved = updateGame(game.id, {
     ...updates,
     basta: { ...next, revision: game.basta.revision + 1 },
     ...(next.phase !== 'writing' && next.phase !== 'review' ? { bastaDrafts: {} } : {}),
   });
+  if (!schedule) return saved;
   const deadline = next.phase === 'writing' ? next.endsAt : next.review?.endsAt ?? next.interlude?.endsAt;
   if (timers.get(game.id)?.deadline !== deadline) {
     clearTimeout(timers.get(game.id)?.timer);

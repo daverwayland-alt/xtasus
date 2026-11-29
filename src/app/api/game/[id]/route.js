@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getGame, updateGame, joinGame, isContentOwner, getBastaMember, registerBastaMember } from '@/features/game/server/room-store';
+import { readRoom, withRoom } from '@/features/game/server/shared-rooms';
 import { commitBasta, handleBasta, publicGame, syncBasta } from '@/features/basta/server';
 import { normalizeContent } from '@/features/game/content/configuration';
 import { getRandomTools, drawTool, buildToastText } from '@/features/game/engine/abilities';
@@ -24,7 +24,12 @@ import { applyToolEffects } from '@/features/game/server/apply-ability';
 export async function GET(_req, { params }) {
   const { id } = await params;
   const gameId = id.toUpperCase();
-  const game = syncBasta(gameId, getGame, updateGame);
+  let game;
+  try {
+    game = await readRoom(gameId);
+  } catch {
+    return NextResponse.json({ error: 'No se pudo cargar la sala. Inténtalo de nuevo.' }, { status: 503 });
+  }
   if (!game) return NextResponse.json({ error: 'Juego no encontrado' }, { status: 404 });
   return NextResponse.json(publicGame(game));
 }
@@ -81,7 +86,15 @@ export async function POST(req, { params }) {
   const gameId = id.toUpperCase();
   const body = await req.json().catch(() => null);
   if (typeof body?.action !== 'string') return NextResponse.json({ error: 'Acción inválida.' }, { status: 400 });
-  const game = syncBasta(gameId, getGame, updateGame);
+  try {
+    return await withRoom(gameId, store => handleRoomAction(req, gameId, body, store));
+  } catch {
+    return NextResponse.json({ error: 'No se pudo guardar el cambio. Inténtalo de nuevo.' }, { status: 503 });
+  }
+}
+
+function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, isContentOwner, getBastaMember, registerBastaMember, schedule }) {
+  const game = syncBasta(gameId, getGame, updateGame, schedule);
   if (!game) return NextResponse.json({ error: 'Juego no encontrado' }, { status: 404 });
 
   if (game.basta) {
@@ -92,9 +105,9 @@ export async function POST(req, { params }) {
       if (!game.players.length && !isContentOwner(gameId, req.cookies.get('xtasis_room_owner')?.value)) {
         return NextResponse.json({ error: 'Espera a que el anfitrión entre a la sala.' }, { status: 409 });
       }
-      const { player, error } = joinGame(gameId, body.player);
+      const { game: joined, player, error } = joinGame(gameId, body.player);
       if (error) return NextResponse.json({ error }, { status: 400 });
-      const response = NextResponse.json({ game: publicGame(game), player });
+      const response = NextResponse.json({ game: publicGame(joined), player });
       response.cookies.set('xtasis_basta_player', registerBastaMember(gameId, player.id), {
         httpOnly: true, secure: req.nextUrl.protocol === 'https:', sameSite: 'strict', path: '/api/game/' + gameId, maxAge: 21600,
       });
@@ -105,7 +118,7 @@ export async function POST(req, { params }) {
       if (result.error) return NextResponse.json({ error: result.error }, { status: result.status });
       if (result.draft) return NextResponse.json(result.draft);
       if (result.unchanged) return NextResponse.json(publicGame(game));
-      return NextResponse.json(publicGame(commitBasta(game, result.next, result.updates, getGame, updateGame)));
+      return NextResponse.json(publicGame(commitBasta(game, result.next, result.updates, getGame, updateGame, schedule)));
     }
     if (actor?.id !== body.playerId) return NextResponse.json({ error: 'Solo el anfitrión puede editar el contenido.' }, { status: 403 });
   }
