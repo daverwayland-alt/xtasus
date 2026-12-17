@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { LuArrowRight, LuCircleHelp, LuSettings2 } from 'react-icons/lu';
 import { Sheet } from '@/shared/ui/Drawer';
-import { getSettings } from '@/shared/browser/settings';
 import { SettingsSheet } from '@/shared/ui/SettingsSheet';
 import { HowToSheet } from '@/features/game/components/panels/HowToSheet';
 import { Spinner } from '@/shared/ui/Btn';
@@ -54,7 +53,7 @@ export default function Home() {
   async function createRoom(mode) {
     setBusy(true); setError('');
     try {
-      const response = await fetch('/api/game', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contentConfig: getSettings().contentConfig, mode }) });
+      const response = await fetch('/api/game', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
       if (!response.ok) throw new Error();
       const game = await response.json();
       router.push(`/lobby/${game.id}?host=true`);

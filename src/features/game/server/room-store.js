@@ -1,90 +1,17 @@
-// Store en memoria (requiere un servidor Node persistente — no serverless).
-// globalThis evita que HMR reinicie el estado en desarrollo.
+import { randomInt, randomUUID } from 'node:crypto';
+import { syncBasta } from '@/features/basta/server';
 import { initPlayerLives } from '../engine/lives';
+import { catalogSnapshot, getCatalog } from './catalog-store';
+import { database, transaction } from './database';
 
-const g = globalThis;
+const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const active = "updated_at >= now() - interval '6 hours'";
 
-if (!g.xtasisGames) g.xtasisGames = {};
-if (!g.xtasisSubs) g.xtasisSubs = {};
-const contentOwners = g.xtasisContentOwners ??= new Map();
-const bastaMembers = g.xtasisBastaMembers ??= new Map();
-
-/* ── Pub/Sub para SSE ── */
-/**
- * subscribe — Registra un observador y devuelve una función para cancelarlo.
- * @param {string} id Código de la sala.
- * @param {Function} fn Observador que recibe cada instantánea de sala.
- * @returns {Function} Función que retira el observador.
- */
-export function subscribe(id, fn) {
-  (g.xtasisSubs[id] ||= new Set()).add(fn);
-  return () => {
-    g.xtasisSubs[id]?.delete(fn);
-    if (g.xtasisSubs[id]?.size === 0) delete g.xtasisSubs[id];
-  };
-}
-
-/**
- * notify — Envía la instantánea de la sala a los observadores conectados.
- * @param {string} id Código de la sala.
- * @returns {void} Sin valor de retorno.
- */
-function notify(id) {
-  const game = g.xtasisGames[id];
-  if (!game) return;
-  g.xtasisSubs[id]?.forEach(fn => {
-    try {
-      fn(game);
-    } catch {}
-  });
-}
-
-const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sin 0/O/1/I para evitar confusión
-
-/**
- * newId — Genera un código de cuatro caracteres de invitación.
- *
- * Sin parámetros.
- * @returns {string} Código de cuatro caracteres.
- */
-export const newId = () => {
-  let id = '';
-  for (let i = 0; i < 4; i++) id += CHARS.charAt(Math.floor(Math.random() * CHARS.length));
-  return id;
-};
-
-/* Limpia salas inactivas (6 h) para no crecer sin límite */
-/**
- * sweep — Retira salas que superaron la ventana de inactividad.
- *
- * Sin parámetros.
- * @returns {void} Sin valor de retorno.
- */
-function sweep() {
-  const cutoff = Date.now() - 6 * 60 * 60 * 1000;
-  for (const id of Object.keys(g.xtasisGames)) {
-    if ((g.xtasisGames[id].updatedAt ?? 0) < cutoff) {
-      delete g.xtasisGames[id];
-      contentOwners.delete(id);
-      bastaMembers.delete(id);
-    }
-  }
-}
-
-/**
- * createGame — Crea y guarda el estado inicial de una sala con un código disponible.
- *
- * @param {object} contentConfig Catálogo inicial.
- * @param {string} ownerToken Credencial privada del navegador que creó la sala.
- * @returns {object} Estado inicial de la sala registrada.
- */
-export function buildRoom(id, contentConfig, basta) {
+function initialState(id, basta) {
   return {
     id,
     status: 'lobby',
     ...(basta ? { basta } : {}),
-    contentConfig,
-    contentRevision: 0,
     players: [],
     currentLevel: 1,
     currentTurnPlayerId: null,
@@ -150,87 +77,88 @@ export function buildRoom(id, contentConfig, basta) {
   };
 }
 
-export const createGame = (contentConfig = {}, ownerToken, basta) => {
-  sweep();
-  let id = newId();
-  while (g.xtasisGames[id]) id = newId();
-  const state = buildRoom(id, contentConfig, basta);
-  g.xtasisGames[id] = state;
-  if (ownerToken) contentOwners.set(id, ownerToken);
-  return state;
-};
-
-/**
- * isContentOwner — Comprueba la credencial privada de edición de la sala.
- * @param {string} id Código de invitación.
- * @param {string} token Credencial recibida del navegador.
- * @returns {boolean} Indica si el navegador creó la sala.
- */
-export const isContentOwner = (id, token) => Boolean(token && contentOwners.get(id) === token);
-
-export function registerBastaMember(roomId, playerId) {
-  const token = crypto.randomUUID();
-  if (!bastaMembers.has(roomId)) bastaMembers.set(roomId, new Map());
-  bastaMembers.get(roomId).set(token, playerId);
-  return token;
+export async function createGame(ownerToken, basta) {
+  return transaction(database(), async db => {
+    const catalog = await getCatalog(db);
+    await db.query(`DELETE FROM xtasis_rooms WHERE updated_at < now() - interval '6 hours'`);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const id = Array.from({ length: 4 }, () => CHARS[randomInt(CHARS.length)]).join('');
+      const state = initialState(id, basta);
+      const result = await db.query(
+        'INSERT INTO xtasis_rooms (id, owner_token, state) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [id, ownerToken, state],
+      );
+      if (result.rowCount) return { ...state, ...catalog, roomRevision: 0 };
+    }
+    throw new Error('Unable to allocate room code');
+  });
 }
 
-export function getBastaMember(game, token) {
-  const playerId = bastaMembers.get(game.id)?.get(token);
-  return game.players.find(player => player.id === playerId);
+export async function readRoom(id) {
+  const { rows: [row] } = await database().query(`
+    SELECT room.state, room.revision AS room_revision, catalog.base, catalog.changes, catalog.revision
+    FROM xtasis_rooms room CROSS JOIN xtasis_catalog catalog
+    WHERE room.id = $1 AND catalog.id = 1 AND room.${active}
+  `, [id]);
+  if (!row) return null;
+  const game = { ...row.state, ...catalogSnapshot(row), roomRevision: row.room_revision };
+  if (!bastaDeadlineReached(game.basta)) return game;
+  return withGame(id, game => game);
 }
 
-/**
- * getGame — Lee la sala asociada a un código de invitación.
- * @param {string} id Código de la sala.
- * @returns {(object|null)} Estado de la sala o null si el código no existe.
- */
-export const getGame = id => g.xtasisGames[id] || null;
+function bastaDeadlineReached(basta) {
+  if (!basta) return false;
+  const deadline = basta.phase === 'writing' ? basta.endsAt
+    : basta.stageEndsAt ?? basta.review?.endsAt ?? basta.interlude?.endsAt;
+  return deadline != null && deadline <= Date.now();
+}
 
-/**
- * updateGame — Integra un parche, actualiza la hora de actividad y notifica a los suscriptores.
- * @param {string} id Código de la sala.
- * @param {object} updates Parche de estado acumulado para la sala.
- * @returns {(object|null)} Estado actualizado o null si la sala no existe.
- */
-export const updateGame = (id, updates) => {
-  if (!g.xtasisGames[id]) return null;
-  g.xtasisGames[id] = { ...g.xtasisGames[id], ...updates, updatedAt: Date.now() };
-  notify(id);
-  return g.xtasisGames[id];
-};
+export function withGame(id, operation) {
+  return transaction(database(), async db => {
+    const { rows: [room] } = await db.query(
+      `SELECT state, owner_token, members, revision FROM xtasis_rooms WHERE id = $1 AND ${active} FOR UPDATE`, [id],
+    );
+    if (!room) return operation(null);
+    const catalog = await getCatalog(db);
+    let state = room.state;
+    let revision = room.revision;
+    const current = () => ({ ...state, ...catalog, roomRevision: revision });
+    const updateGame = updates => {
+      state = { ...state, ...updates, id, updatedAt: Math.max(Date.now(), state.updatedAt + 1) };
+      revision = room.revision + 1;
+      return current();
+    };
+    const game = syncBasta(id, current, (_, updates) => updateGame(updates), false);
+    const result = await operation(game, updateGame, room.owner_token, db, room.members);
+    if (state !== room.state) {
+      await db.query(`
+        UPDATE xtasis_rooms SET state = $2, updated_at = now(), revision = $3, members = $4 WHERE id = $1
+      `, [id, state, revision, room.members]);
+    }
+    return result;
+  });
+}
 
-/**
- * joinGame — Añade al participante a la sala y actualiza las vidas de inicio.
- * @param {string} gameId Código de invitación de la sala.
- * @param {object} player Registro del participante.
- * @returns {(object|null)} Estado actualizado con el participante o null si la sala no existe.
- */
-export function addPlayer(game, player) {
-  if (!game) return null;
+export function joinGame(game, player, updateGame) {
+  if (typeof player?.name !== 'string' || !player.name.trim()) return { error: 'Escribe un nombre.' };
   if (game.status !== 'lobby') return { error: 'La partida ya empezó.' };
   if (game.players.length >= 8) return { error: 'La sala está llena (máx. 8).' };
-  if (typeof player?.name !== 'string' || !player.name.trim()) return { error: 'Escribe tu nombre.' };
 
   const existing = game.players.find(p => p.name.toLowerCase() === player.name.toLowerCase());
   if (existing) return { error: 'El nombre ya está en uso en esta sala.' };
 
   const newPlayer = {
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     name: player.name,
     avatar: player.avatar || '👽',
     isHost: game.players.length === 0,
   };
 
   const players = [...game.players, newPlayer];
-  return {
-    player: newPlayer,
-    updates: { players, playerLives: initPlayerLives(players), revanchaUsed: { ...game.revanchaUsed, [newPlayer.id]: false } },
-  };
+  const updated = updateGame({
+    players,
+    playerLives: initPlayerLives(players),
+    revanchaUsed: { ...game.revanchaUsed, [newPlayer.id]: false },
+  });
+  return { game: updated, player: newPlayer };
 }
-
-export const joinGame = (gameId, input) => {
-  const result = addPlayer(getGame(gameId), input);
-  if (!result || result.error) return result;
-  return { game: updateGame(gameId, result.updates), player: result.player };
-};

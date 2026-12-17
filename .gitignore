@@ -163,3 +163,4 @@ error.log
 *.env.test.local
 *.env.production.local
 .claude/worktrees/
+.neon

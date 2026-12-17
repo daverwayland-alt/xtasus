@@ -27,7 +27,7 @@ import { useWakeLock } from '@/shared/browser/useWakeLock';
 import { Btn } from '@/shared/ui/Btn';
 import { Avatar, Pips } from '@/features/game/components/players/Avatar';
 import { contentPool } from '@/features/game/content/configuration';
-import { useSettings } from '@/shared/browser/settings';
+import { useCatalog } from '@/features/game/client/useCatalog';
 import { SettingsSheet } from '@/shared/ui/SettingsSheet';
 import { TurnWheel } from '@/features/game/components/table/TurnWheel';
 import { CardStage } from '@/features/game/components/table/CardStage';
@@ -89,7 +89,8 @@ function drawOfflineCard(level, type, players, current, playedIds, contentConfig
  * @returns {import('react').ReactNode} Vista React que se renderiza.
  */
 export default function OfflinePage() {
-  const { contentConfig } = useSettings();
+  const catalog = useCatalog();
+  const contentConfig = catalog?.contentConfig;
   const router = useRouter();
   useWakeLock(true);
 
@@ -914,7 +915,8 @@ export default function OfflinePage() {
             {secretMode && <p className="text-xs text-center mt-3 font-bold" style={{ color: 'var(--pink)' }}>✦ Modo oscuro: nivel máximo</p>}
           </section>
 
-          <Btn variant="acid" size="xl" full onClick={startGame} disabled={validCount < 2}>
+          {!catalog && <p role="status">Cargando catálogo compartido…</p>}
+          <Btn variant="acid" size="xl" full onClick={startGame} disabled={validCount < 2 || !catalog}>
             {validCount < 2 ? 'Mínimo 2 jugadores' : `Comenzar con ${validCount}`}
           </Btn>
         </div></div>

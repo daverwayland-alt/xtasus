@@ -325,7 +325,7 @@ function CardRoom({ gameId, game, push }) {
       perPlayer[myId] = mine;
       updates.stats = { ...(game.stats || {}), perPlayer };
 
-      await call({ action: 'update', updates });
+      await call({ action: 'update', updates, drawRevision: { catalog: game.contentRevision, room: game.roomRevision } });
       setIsDrawing(false);
     },
     [game, isDrawing, forcedPending, myId, secretMode, call],

@@ -1,7 +1,7 @@
-import { cards } from './deck';
-import { TOOLS } from './abilities';
-import { MLT_PROMPTS, NHIE_PROMPTS, CHAOS_EVENTS, MISSIONS, BOMB_CATEGORIES, WATER_LINES } from './modes';
-import { TWISTS, PUNISHMENTS, BOTTLE_DARES, PARANOIA_QUESTIONS, HOTSEAT_SEEDS, IMPOSTOR_WORDS, CLIMAX_DARES } from './special-modes';
+import { cards } from './deck.js';
+import { TOOLS } from './abilities.js';
+import { MLT_PROMPTS, NHIE_PROMPTS, CHAOS_EVENTS, MISSIONS, BOMB_CATEGORIES, WATER_LINES } from './modes.js';
+import { TWISTS, PUNISHMENTS, BOTTLE_DARES, PARANOIA_QUESTIONS, HOTSEAT_SEEDS, IMPOSTOR_WORDS, CLIMAX_DARES } from './special-modes.js';
 
 const byLevel = [
   ['truth1', 'Verdades', 'truth', 1],
@@ -44,7 +44,7 @@ export const DEFAULT_CONTENT = Object.freeze({});
 export function catalogRows(key, config = DEFAULT_CONTENT) {
   const pool = EDITABLE_POOLS[key];
   const changes = config?.[key] || {};
-  const base = pool.entries.map((entry, index) => {
+  const base = (config.base?.[key] ?? pool.entries).map((entry, index) => {
     const id = String(entry.id ?? index);
     const values = typeof entry === 'string' ? { text: entry } : entry;
     return { id, original: entry, values: { ...values, ...changes.edits?.[id] }, enabled: changes.edits?.[id]?.enabled !== false };
@@ -60,7 +60,7 @@ export function catalogRows(key, config = DEFAULT_CONTENT) {
  */
 export function contentPool(config, key) {
   const pool = EDITABLE_POOLS[key];
-  if (!config?.[key]) return pool.entries;
+  if (!config?.[key]) return config?.base?.[key] ?? pool.entries;
   return catalogRows(key, config).filter(row => row.enabled).map(({ id, original, values }) => {
     if (typeof original === 'string' || (!original && !pool.type && pool.fields.length === 1)) return values.text;
     const fields = { ...values };
@@ -76,7 +76,7 @@ export function contentPool(config, key) {
  * @returns {object[]} Cartas activas con IDs estables.
  */
 export function configuredDeck(config) {
-  if (!byLevel.some(([key]) => config?.[key])) return cards;
+  if (!config?.base && !byLevel.some(([key]) => config?.[key])) return cards;
   return byLevel.flatMap(([key]) => contentPool(config, key));
 }
 
@@ -85,7 +85,7 @@ export function configuredDeck(config) {
  * @param {unknown} input Catálogo recibido de almacenamiento o de la interfaz.
  * @returns {{config?:object,error?:string}} Cambios listos para usar o mensaje de validación.
  */
-export function normalizeContent(input) {
+export function normalizeContent(input, base) {
   if (input === undefined) return { config: DEFAULT_CONTENT };
   if (!input || typeof input !== 'object' || Array.isArray(input) || JSON.stringify(input).length > 160000) {
     return { error: 'El catálogo no tiene un formato válido o es demasiado grande.' };
@@ -94,7 +94,7 @@ export function normalizeContent(input) {
   for (const [key, section] of Object.entries(input)) {
     if (!Object.hasOwn(EDITABLE_POOLS, key) || !section || typeof section !== 'object' || Array.isArray(section)) return { error: 'Hay una sección de contenido desconocida.' };
     const pool = EDITABLE_POOLS[key];
-    const ids = new Set(pool.entries.map((item, index) => String(item.id ?? index)));
+    const ids = new Set((base?.[key] ?? pool.entries).map((item, index) => String(item.id ?? index)));
     const edits = {};
     const added = [];
     /**
@@ -133,7 +133,7 @@ export function normalizeContent(input) {
       added.push({ ...fields, id });
     }
     if (Object.keys(edits).length || added.length) config[key] = { ...(Object.keys(edits).length ? { edits } : {}), ...(added.length ? { added } : {}) };
-    if (contentPool(config, key).length < pool.min) return { error: pool.label + ' requiere al menos ' + pool.min + ' opciones activas.' };
+    if (contentPool({ ...config, base }, key).length < pool.min) return { error: pool.label + ' requiere al menos ' + pool.min + ' opciones activas.' };
   }
   return { config };
 }

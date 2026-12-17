@@ -32,8 +32,9 @@ function searchable(text) {
  * @param {Function} props.onBack Regresa a Ajustes.
  * @returns {import('react').ReactNode} Vista del catálogo.
  */
-export default function CatalogEditor({ config, revision, onSave, onBack }) {
-  const [saved, setSaved] = useState(() => normalizeContent(config).config || DEFAULT_CONTENT);
+export default function CatalogEditor({ config, revision, legacyContent, onSave, onBack }) {
+  const { base, ...changes } = config;
+  const [saved, setSaved] = useState(() => normalizeContent(changes, base).config || DEFAULT_CONTENT);
   const [draft, setDraft] = useState(saved);
   const [baseRevision, setBaseRevision] = useState(revision);
   const [section, setSection] = useState('truth1');
@@ -51,7 +52,7 @@ export default function CatalogEditor({ config, revision, onSave, onBack }) {
   }, [hasEntry]);
 
   const pool = EDITABLE_POOLS[section];
-  const rows = catalogRows(section, draft);
+  const rows = catalogRows(section, { ...draft, base });
   const active = rows.filter(row => row.enabled).length;
   const term = searchable(query.trim());
   const matches = rows.filter(row => pool.fields.some(field => searchable(row.values[field]).includes(term)));
@@ -88,7 +89,7 @@ export default function CatalogEditor({ config, revision, onSave, onBack }) {
    * @returns {void}
    */
   function changeDraft(changes) {
-    const { config: next, error } = normalizeContent({ ...draft, [section]: changes });
+    const { config: next, error } = normalizeContent({ ...draft, [section]: changes }, base);
     if (error) {
       setFeedback({ error });
       return;
@@ -96,6 +97,45 @@ export default function CatalogEditor({ config, revision, onSave, onBack }) {
     setDraft(next);
     setEditing(null);
     setFeedback(null);
+  }
+
+  function importLegacy() {
+    const merged = { ...draft };
+    for (const [key, section] of Object.entries(legacyContent)) {
+      const shared = merged[key] ?? {};
+      const added = new Map((shared.added ?? []).map(entry => [entry.id, entry]));
+      for (const entry of section.added ?? []) added.set(entry.id, entry);
+      const edits = { ...shared.edits };
+      for (const [id, values] of Object.entries(section.edits ?? {})) {
+        edits[id] = { ...edits[id], ...values };
+      }
+      merged[key] = { edits, ...(added.size ? { added: [...added.values()] } : {}) };
+    }
+    const { config: next, error } = normalizeContent(merged, base);
+    if (error) setFeedback({ error });
+    else {
+      setDraft(next);
+      setFeedback({ message: 'Cambios del dispositivo incorporados al borrador.' });
+    }
+  }
+
+  async function exportCatalog() {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const response = await fetch('/api/catalog/backup', { method: 'POST' });
+      if (!response.ok) throw new Error();
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'xtasis-catalogo.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setFeedback({ error: 'No se pudo exportar el catálogo.' });
+    } finally {
+      setBusy(false);
+    }
   }
 
   /**
@@ -232,6 +272,10 @@ export default function CatalogEditor({ config, revision, onSave, onBack }) {
             {feedback?.error && <p className={styles.error} role="alert">{feedback.error}</p>}
             <p className={styles.muted} role="status">{feedback?.message || (dirty ? 'Cambios sin guardar' : '')}</p>
             <div className={styles.actions}>
+              {Object.keys(legacyContent ?? {}).length > 0 && (
+                <button type="button" className={styles.textButton} disabled={busy} onClick={importLegacy}>Importar cambios de este dispositivo</button>
+              )}
+              <button type="button" className={styles.textButton} disabled={busy} onClick={exportCatalog}>Exportar catálogo guardado</button>
               <button type="button" className={styles.textButton} disabled={busy || !draft[section]} onClick={() => changeDraft({})}>Restaurar sección</button>
               <button type="button" className={styles.primary} disabled={busy || !dirty} onClick={save}>{busy ? 'Guardando…' : 'Guardar contenido'}</button>
             </div>

@@ -1,6 +1,4 @@
-# Blueprint de Render: un único servidor Node persistente.
-# El store de partidas vive en memoria, así que NUNCA subas numInstances > 1
-# ni uses autoscaling, y evita el plan free (se duerme y borra las salas).
+# Blueprint de Render para Xtasis con servicios de Neon.
 services:
   - type: web
     name: xtasis
@@ -12,3 +10,28 @@ services:
     startCommand: npm run start
     healthCheckPath: /
     autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: NEON_AUTH_BASE_URL
+        sync: false
+      - key: NEON_AUTH_COOKIE_SECRET
+        sync: false
+      - key: NEON_REALTIME_URL
+        sync: false
+      - key: NEON_REALTIME_SECRET
+        sync: false
+      - key: NEON_BRANCH_ID
+        sync: false
+      - key: NEON_FUNCTION_HOST_SUFFIX
+        sync: false
+      - key: XTASIS_BACKUP_SECRET
+        sync: false
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        sync: false

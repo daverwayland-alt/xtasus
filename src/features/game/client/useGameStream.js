@@ -24,10 +24,16 @@ export function useGameStream(gameId, { onGone } = {}) {
    */
   const apply = useCallback(data => {
     setGame(prev => {
-      if (prev && prev.id === data.id && prev.updatedAt > data.updatedAt) return prev;
-      if (prev?.basta && data.basta && prev.id === data.id &&
-        (prev.basta.revision > data.basta.revision || prev.contentRevision > data.contentRevision)) return prev;
-      return JSON.stringify(prev) === JSON.stringify(data) ? prev : data;
+      if (prev?.id !== data.id) return data;
+      if (data.roomRevision < prev.roomRevision) {
+        return data.contentRevision > prev.contentRevision
+          ? { ...prev, contentConfig: data.contentConfig, contentRevision: data.contentRevision }
+          : prev;
+      }
+      if (data.contentRevision < prev.contentRevision) {
+        return { ...data, contentConfig: prev.contentConfig, contentRevision: prev.contentRevision };
+      }
+      return data.roomRevision === prev.roomRevision && data.contentRevision === prev.contentRevision ? prev : data;
     });
   }, []);
 
@@ -170,7 +176,7 @@ export function roomContentSettings(game, playerId, push) {
      */
     async save(config, revision) {
       const result = await act(game.id, { action: 'configureContent', playerId, config, revision });
-      if (!result?.id) return { error: result?.error || 'No se pudo guardar el contenido de la sala.' };
+      if (!result?.id) return { error: result?.error || 'No se pudo guardar el catálogo compartido.' };
       push(result);
       return { revision: result.contentRevision };
     },

@@ -6,16 +6,21 @@ Juego privado de verdad o reto para mayores de 18 años. Permite jugar en una so
 
 ```sh
 npm install
+npm run db:migrate
 npm run dev
 ```
 
 Abre [localhost:3000](http://localhost:3000/). Para probar una sala en línea, crea una desde una sesión de navegador y entra con el código desde otra.
 
+Usa Node.js 24 y la configuración de la rama de Neon que corresponda a tu entorno. `neon deploy --env .env.local` aplica `neon.ts` y carga las variables de los servicios. Antes de desplegar la función, define las variables locales `NEON_AUTH_COOKIE_SECRET` y `XTASIS_BACKUP_SECRET` con secretos aleatorios independientes. En el alojamiento web, configura las variables de `render.yaml` con los mismos valores del entorno de destino. Vercel omite el despliegue automático si faltan esas variables. Usa una rama de pruebas para desarrollar y verificar cambios en el catálogo.
+
 ## Editar el contenido desde el juego
 
 En **Ajustes → Contenido del juego** puedes elegir un nivel o un minijuego, buscar entradas y modificar sus textos. Puedes desactivar y restaurar entradas originales y agregar tus propias cartas o consignas en las secciones que lo admiten. Pulsa **Guardar contenido** para aplicar el borrador.
 
-Los cambios del dispositivo se usan en pantalla compartida y como punto de partida para nuevas salas. En una sala, el anfitrión puede ajustar ese catálogo para las próximas jugadas. Los comodines conservan sus efectos y los que ya se repartieron se conservan en el inventario.
+Inicia sesión con Neon Auth para guardar cambios. El catálogo compartido se aplica a las próximas jugadas en pantalla compartida y en salas nuevas y activas. Desde una sala, el anfitrión tiene acceso al editor. Los comodines repartidos y las cartas que ya están en la mesa conservan su texto y efectos.
+
+Si este navegador tenía un catálogo guardado, **Importar cambios de este dispositivo** lo incorpora al borrador común para que puedas revisarlo y guardarlo. **Exportar catálogo guardado** crea una copia JSON de la revisión actual en el bucket privado de Neon y la descarga.
 
 ## Organización
 
@@ -40,6 +45,8 @@ npm run build
 npm run start
 ```
 
-`scripts/verify-night.cjs`, `scripts/verify-desktop.cjs` y `scripts/verify-content.cjs` comprueban los recorridos en Chrome, incluido el editor y su sincronización. Ejecuta los scripts con el sitio en el puerto 3000 y Playwright disponible, o pasa la ruta al paquete de Playwright como primer argumento.
+`scripts/verify-night.cjs`, `scripts/verify-desktop.cjs` y `scripts/verify-content.cjs` comprueban los recorridos en Chrome. Ejecuta los scripts con el sitio en el puerto 3000 y Playwright disponible, o pasa la ruta al paquete de Playwright como primer argumento. La prueba del editor usa `XTASIS_QA_EMAIL` y `XTASIS_QA_PASSWORD` de una cuenta de prueba y retira las entradas que agregó. `scripts/verify-basta.mjs` verifica el flujo de Basta mediante la API.
 
-Las salas se guardan en la memoria del proceso Node y se sincronizan mediante Server-Sent Events, con sondeo HTTP de respaldo. El despliegue actual presupone una sola instancia. Reiniciar el proceso elimina las salas activas.
+Postgres guarda el catálogo y el estado de las salas, incluidas las de Basta. Las salas expiran después de seis horas de inactividad. Neon Realtime avisa al servidor de los cambios y la app los recibe mediante Server-Sent Events, con sondeo de respaldo.
+
+Para importar salas activas del almacén anterior, configura `KV_REST_API_URL` y `KV_REST_API_TOKEN` (o sus equivalentes `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN`) y ejecuta `npm run db:migrate -- --import-redis` al cambiar el tráfico a Neon.

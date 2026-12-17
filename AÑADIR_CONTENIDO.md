@@ -1,6 +1,8 @@
 # Añadir contenido a Xtasis
 
-Abre `src/features/game/content/`. El catálogo contiene los textos y datos editables. Las reglas y los efectos de juego se implementan en `engine/` y `server/`.
+Para publicar cambios en todas las partidas, usa **Ajustes → Contenido del juego**. Las ediciones guardadas se aplican a través del catálogo compartido en Neon. Si tienes cambios de la versión anterior en este navegador, puedes importarlos al borrador y guardarlos ahí.
+
+Los archivos de `src/features/game/content/` sirven para inicializar una base nueva. La migración conserva el catálogo de una base ya inicializada. Las reglas y los efectos de juego se implementan en `engine/` y `server/`.
 
 ## Verdades y retos
 
@@ -26,4 +28,4 @@ Abre `src/features/game/content/`. El catálogo contiene los textos y datos edit
 
 Los efectos de los comodines se ejecutan en `server/apply-ability.js`, `engine/special-modes.js` y, cuando existe la variante local, en `screens/LocalGame.js`. Los parámetros de un efecto deben coincidir con su ficha y con las pantallas que lo presentan.
 
-Las cartas del confesionario se agregan a una sala específica en tiempo de ejecución. Para editar el repertorio común, usa `deck.js`.
+Las cartas del confesionario se agregan a una sala específica en tiempo de ejecución y se guardan con el estado de esa sala.

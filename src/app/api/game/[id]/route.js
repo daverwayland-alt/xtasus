@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
-import { readRoom, withRoom } from '@/features/game/server/shared-rooms';
-import { commitBasta, handleBasta, publicGame, syncBasta } from '@/features/basta/server';
-import { normalizeContent } from '@/features/game/content/configuration';
+import { randomUUID } from 'node:crypto';
+import { readRoom, joinGame, withGame } from '@/features/game/server/room-store';
+import { saveCatalog } from '@/features/game/server/catalog-store';
+import { getEditor } from '@/features/game/server/auth';
+import { commitBasta, handleBasta, publicGame } from '@/features/basta/server';
 import { getRandomTools, drawTool, buildToastText } from '@/features/game/engine/abilities';
 import { TOOLS_AT_START, DARE_STREAK_GOAL } from '@/features/game/content/abilities';
 import { awardDareStreak, resetDareStreak } from '@/features/game/engine/rewards';
@@ -24,14 +26,13 @@ import { applyToolEffects } from '@/features/game/server/apply-ability';
 export async function GET(_req, { params }) {
   const { id } = await params;
   const gameId = id.toUpperCase();
-  let game;
   try {
-    game = await readRoom(gameId);
+    const game = await readRoom(gameId);
+    if (!game) return NextResponse.json({ error: 'Juego no encontrado' }, { status: 404 });
+    return NextResponse.json(publicGame(game), { headers: { 'Cache-Control': 'no-store' } });
   } catch {
     return NextResponse.json({ error: 'No se pudo cargar la sala. Inténtalo de nuevo.' }, { status: 503 });
   }
-  if (!game) return NextResponse.json({ error: 'Juego no encontrado' }, { status: 404 });
-  return NextResponse.json(publicGame(game));
 }
 
 /**
@@ -86,30 +87,38 @@ export async function POST(req, { params }) {
   const gameId = id.toUpperCase();
   const body = await req.json().catch(() => null);
   if (typeof body?.action !== 'string') return NextResponse.json({ error: 'Acción inválida.' }, { status: 400 });
+
   try {
-    return await withRoom(gameId, store => handleRoomAction(req, gameId, body, store));
+    const token = req.cookies.get('xtasis_room_owner')?.value;
+    const editor = body.action === 'configureContent' ? await getEditor() : null;
+    return await withGame(gameId, (game, updateGame, ownerToken, db, members) => applyAction({
+      game, body, updateGame, ownerToken, token, editor, db, members, req,
+    }));
   } catch {
     return NextResponse.json({ error: 'No se pudo guardar el cambio. Inténtalo de nuevo.' }, { status: 503 });
   }
 }
 
-function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, isContentOwner, getBastaMember, registerBastaMember, schedule }) {
-  const game = syncBasta(gameId, getGame, updateGame, schedule);
+async function applyAction({ game, body, updateGame, ownerToken, token, editor, db, members, req }) {
   if (!game) return NextResponse.json({ error: 'Juego no encontrado' }, { status: 404 });
 
   if (game.basta) {
-    const actor = getBastaMember(game, req.cookies.get('xtasis_basta_player')?.value);
+    const playerId = members[req.cookies.get('xtasis_basta_player')?.value];
+    const actor = game.players.find(player => player.id === playerId);
     if (body.action === 'join' || body.action === 'rejoin') {
       if (actor) return NextResponse.json({ game: publicGame(game), player: actor });
       if (body.action === 'rejoin') return NextResponse.json({ error: 'Vuelve a entrar con tu invitación.' }, { status: 403 });
-      if (!game.players.length && !isContentOwner(gameId, req.cookies.get('xtasis_room_owner')?.value)) {
+      if (!game.players.length && token !== ownerToken) {
         return NextResponse.json({ error: 'Espera a que el anfitrión entre a la sala.' }, { status: 409 });
       }
-      const { game: joined, player, error } = joinGame(gameId, body.player);
+      const { game: joined, player, error } = joinGame(game, body.player, updateGame);
       if (error) return NextResponse.json({ error }, { status: 400 });
+      const member = randomUUID();
+      members[member] = player.id;
       const response = NextResponse.json({ game: publicGame(joined), player });
-      response.cookies.set('xtasis_basta_player', registerBastaMember(gameId, player.id), {
-        httpOnly: true, secure: req.nextUrl.protocol === 'https:', sameSite: 'strict', path: '/api/game/' + gameId, maxAge: 21600,
+      response.cookies.set('xtasis_basta_player', member, {
+        httpOnly: true, secure: req.nextUrl.protocol === 'https:', sameSite: 'strict',
+        path: '/api/game/' + game.id, maxAge: 21600,
       });
       return response;
     }
@@ -118,27 +127,25 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
       if (result.error) return NextResponse.json({ error: result.error }, { status: result.status });
       if (result.draft) return NextResponse.json(result.draft);
       if (result.unchanged) return NextResponse.json(publicGame(game));
-      return NextResponse.json(publicGame(commitBasta(game, result.next, result.updates, getGame, updateGame, schedule)));
+      return NextResponse.json(publicGame(commitBasta(game, result.next, result.updates, () => game, (_, updates) => updateGame(updates), false)));
     }
-    if (actor?.id !== body.playerId) return NextResponse.json({ error: 'Solo el anfitrión puede editar el contenido.' }, { status: 403 });
+    if (actor?.id !== body.playerId) {
+      return NextResponse.json({ error: 'Solo el anfitrión puede editar el contenido.' }, { status: 403 });
+    }
   }
 
   if (body.action === 'configureContent') {
-    const token = req.cookies.get('xtasis_room_owner')?.value;
-    if (!isContentOwner(gameId, token) || !game.players.some(p => p.isHost && p.id === body.playerId)) {
+    if (!token || token !== ownerToken || !game.players.some(p => p.isHost && p.id === body.playerId)) {
       return NextResponse.json({ error: 'Solo el anfitrión puede editar el contenido.' }, { status: 403 });
     }
-    const revision = game.contentRevision ?? 0;
-    if (body.revision !== revision) {
-      return NextResponse.json({ error: 'El contenido cambió. Vuelve a abrir el editor para cargar la última versión.' }, { status: 409 });
-    }
-    const { config, error } = normalizeContent(body.config);
-    if (error) return NextResponse.json({ error }, { status: 400 });
-    return NextResponse.json(publicGame(updateGame(gameId, { contentConfig: config, contentRevision: revision + 1 })));
+    if (!editor) return NextResponse.json({ error: 'Inicia sesión para guardar contenido compartido.' }, { status: 401 });
+    const result = await saveCatalog(body.config, body.revision, db);
+    if (result.error) return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json(publicGame({ ...game, ...result }));
   }
 
   if (body.action === 'join') {
-    const result = joinGame(gameId, body.player);
+    const result = await joinGame(game, body.player, updateGame);
     if (result?.error) return NextResponse.json({ error: result.error }, { status: 400 });
     return NextResponse.json(result);
   }
@@ -153,20 +160,23 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
   if (party) {
     if (party.error) return NextResponse.json({ error: party.error }, { status: 400 });
     const hasUpdates = Object.keys(party.updates || {}).length > 0;
-    return NextResponse.json(hasUpdates ? updateGame(gameId, party.updates) : game);
+    return NextResponse.json(hasUpdates ? await updateGame(party.updates) : game);
   }
 
   const extra = handleExtras(game, body);
   if (extra) {
     if (extra.error) return NextResponse.json({ error: extra.error }, { status: 400 });
     const hasUpdates = Object.keys(extra.updates || {}).length > 0;
-    return NextResponse.json(hasUpdates ? updateGame(gameId, extra.updates) : game);
+    return NextResponse.json(hasUpdates ? await updateGame(extra.updates) : game);
   }
 
   if (body.action === 'update') {
     let updates = { ...body.updates };
-    if (['contentConfig', 'contentRevision', 'basta', 'bastaDrafts'].some(key => Object.hasOwn(updates, key))) {
+    if (['contentConfig', 'contentRevision', 'basta', 'bastaDrafts', 'roomRevision'].some(key => Object.hasOwn(updates, key))) {
       return NextResponse.json({ error: 'Usa el editor de contenido de Ajustes.' }, { status: 400 });
+    }
+    if (body.drawRevision && (body.drawRevision.catalog !== game.contentRevision || body.drawRevision.room !== game.roomRevision)) {
+      return NextResponse.json({ error: 'La partida cambió. Vuelve a sacar una carta.' }, { status: 409 });
     }
     updates = trackQuestions(game, updates, QUESTIONS_FOR_FORCED_DARE);
     /* Con reto obligatorio pendiente no se puede robar verdad/reto a mano. */
@@ -178,7 +188,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
     if (updates.status === 'playing' && game.status === 'lobby') {
       updates.missions = assignMissions(game.players, game.contentConfig);
     }
-    const updated = updateGame(gameId, updates);
+    const updated = await updateGame(updates);
     return NextResponse.json(updated);
   }
 
@@ -186,7 +196,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
     if (Object.keys(game.playerTools || {}).length === 0 && game.players.length > 0) {
       const playerTools = {};
       game.players.forEach(p => { playerTools[p.id] = getRandomTools(TOOLS_AT_START, game.contentConfig); });
-      return NextResponse.json(updateGame(gameId, { playerTools }));
+      return NextResponse.json(await updateGame({ playerTools }));
     }
     return NextResponse.json(game);
   }
@@ -222,7 +232,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
     updates.stats = bump(updates.stats ?? game.stats, pid, 'cocktails');
     updates = addHeat(game, updates, 5);
 
-    return NextResponse.json(updateGame(gameId, updates));
+    return NextResponse.json(await updateGame(updates));
   }
 
   if (body.action === 'completeCard') {
@@ -238,7 +248,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
       expiresAt: Date.now() + VOTE_DURATION_MS,
     } : null;
 
-    return NextResponse.json(updateGame(gameId, {
+    return NextResponse.json(await updateGame({
       playerEffects: effects,
       playerLives: lives,
       voteState,
@@ -295,7 +305,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
       updates.currentTurnPlayerId = next.id;
     }
 
-    return NextResponse.json(updateGame(gameId, updates));
+    return NextResponse.json(await updateGame(updates));
   }
 
   if (body.action === 'vote') {
@@ -308,7 +318,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
     const allVoted = alive.every(p => votes[p.id]);
 
     if (!allVoted && Date.now() < vs.expiresAt) {
-      return NextResponse.json(updateGame(gameId, { voteState: { ...vs, votes } }));
+      return NextResponse.json(await updateGame({ voteState: { ...vs, votes } }));
     }
 
     const noVotes = Object.values(votes).filter(v => v === 'no').length;
@@ -367,14 +377,14 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
     const aliveAfter = getAlivePlayers(game.players, lives);
     if (aliveAfter.length <= 1 && !updates.revanchaState) {
       updates.winnerId = aliveAfter[0]?.id || null;
-      return NextResponse.json(updateGame(gameId, updates));
+      return NextResponse.json(await updateGame(updates));
     }
 
     if (twist.keepTurn && !updates.revanchaState) {
       updates.currentCard = twist.nextCard;
       updates.questionCount = 0;
       updates.playedCards = [...(game.playedCards || []), twist.nextCard.id];
-      return NextResponse.json(updateGame(gameId, updates));
+      return NextResponse.json(await updateGame(updates));
     }
 
     if (!updates.duelState && !updates.revanchaState) {
@@ -383,7 +393,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
       updates.currentTurnPlayerId = next.id;
     }
 
-    return NextResponse.json(updateGame(gameId, updates));
+    return NextResponse.json(await updateGame(updates));
   }
 
   if (body.action === 'duelVote') {
@@ -398,7 +408,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
     const allVoted = voters.length === 0 || voters.every(p => votes[p.id]);
 
     if (!allVoted) {
-      return NextResponse.json(updateGame(gameId, { duelState: { ...ds, votes } }));
+      return NextResponse.json(await updateGame({ duelState: { ...ds, votes } }));
     }
 
     const p1Votes = Object.values(votes).filter(v => v === ds.player1Id).length;
@@ -415,7 +425,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
     const winner = updates.revanchaState ? null : getWinnerId(game.players, lives);
     if (winner) updates.winnerId = winner;
 
-    return NextResponse.json(updateGame(gameId, updates));
+    return NextResponse.json(await updateGame(updates));
   }
 
   if (body.action === 'returnChoice') {
@@ -458,7 +468,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
       }
     }
 
-    return NextResponse.json(updateGame(gameId, updates));
+    return NextResponse.json(await updateGame(updates));
   }
 
   if (body.action === 'nextTurn') {
@@ -469,7 +479,7 @@ function handleRoomAction(req, gameId, body, { getGame, updateGame, joinGame, is
     const next = (pool.length > 0 ? pool : alive)[Math.floor(Math.random() * (pool.length > 0 ? pool.length : alive.length))];
 
 
-    return NextResponse.json(updateGame(gameId, {
+    return NextResponse.json(await updateGame({
       currentTurnPlayerId: next.id,
       currentCard: null,
     }));
